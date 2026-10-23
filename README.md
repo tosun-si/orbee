@@ -1,0 +1,83 @@
+# Orbee
+
+**Understand your Google Cloud platform. Across projects. With context.**
+
+Orbee answers the questions a platform team asks every morning and during every incident,
+across all the projects of an organization at once:
+
+- What changed since yesterday, and who changed it?
+- What failed last night on this team's projects?
+- Which changes came right before this incident?
+- Who has access to this resource, and through which group or inherited binding?
+
+Orbee is **read-only**. It does not store your metrics or logs: it exports the audit trail and
+the inventory it needs to one BigQuery dataset, queries the sources for the details, and links
+every answer to its evidence in the Google Cloud console.
+
+> Status: pre-alpha. `orbee changes` works end to end; see [the roadmap](docs/roadmap.md).
+
+## How it works
+
+```
+organization / folder
+ ├── project A ┐
+ ├── project B ├─ aggregated log sink ──▶ BigQuery dataset (one table, partitioned) ──▶ orbee CLI / MCP
+ └── project C ┘   (Admin Activity audit logs)
+```
+
+The [`org-setup`](terraform/modules/org-setup) Terraform module creates the sink, the dataset
+and the read permissions in one apply. A cross-project question is then one partition-pruned
+query, bounded by `ORBEE_MAX_BYTES_BILLED`.
+
+## Quick start
+
+```hcl
+module "orbee" {
+  source = "git::https://github.com/tosun-si/orbee.git//terraform/modules/org-setup?ref=main"
+
+  project_id     = "my-platform-tools"
+  parent_type    = "organization"
+  parent_id      = "123456789012"
+  reader_members = ["group:platform-team@example.com"]
+}
+```
+
+Applying it needs `roles/logging.configWriter` on the organization (or folder) and the rights
+to create a dataset and grant roles in `project_id`. The sink creates its table with the first
+exported entry.
+
+```bash
+uv tool install git+https://github.com/tosun-si/orbee.git
+gcloud auth application-default login
+
+export ORBEE_PROJECT=my-platform-tools      # terraform output project_id
+export ORBEE_AUDIT_DATASET=orbee_audit      # terraform output dataset_id
+
+orbee changes --since 24h
+orbee changes --since 7d -p solis-prd -p billing-prd
+orbee changes --since 2h -o json            # with a console link to each log entry
+```
+
+Every answer states its source, its scope, the time window and when it was collected. A source
+Orbee cannot read is an error, never an empty answer.
+
+## Principles
+
+- **Read-only.** No write to your platform.
+- **Unknown is not healthy.** What Orbee cannot see is reported as such.
+- **Observed, not guessed.** A change close to an incident is a lead to check, not a cause.
+- **Evidence.** Every fact links back to its source.
+- **Bounded cost.** Every query has a time window and a scan limit.
+
+## Development
+
+```bash
+cp .envrc.example .envrc && direnv allow
+uv sync
+uv run pytest
+uv run ruff check . && uv run ruff format --check .
+```
+
+## License
+
+[Apache 2.0](LICENSE)

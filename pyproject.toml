@@ -1,0 +1,60 @@
+[project]
+name = "orbee"
+version = "0.1.0.dev0"
+description = "Understand your Google Cloud platform, across projects: what changed, what broke, who has access. Read-only."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+keywords = [
+    "google-cloud", "gcp", "platform-engineering", "sre", "audit-logs", "iam",
+    "cloud-asset-inventory", "observability", "mcp", "cli",
+]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Monitoring",
+    "Topic :: System :: Systems Administration",
+]
+dependencies = [
+    "google-cloud-bigquery>=3.27",
+    "pydantic-settings>=2.6",
+    "rich>=13.9",
+    "typer>=0.15",
+]
+
+[project.urls]
+Repository = "https://github.com/tosun-si/orbee"
+Changelog = "https://github.com/tosun-si/orbee/releases"
+Issues = "https://github.com/tosun-si/orbee/issues"
+
+[project.scripts]
+orbee = "orbee.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import timedelta
+
+import pytest
+
+from orbee.core.errors import InvalidChangeEventError, InvalidScopeError
+from orbee.core.evidence import log_entry_url
+from orbee.core.scope import Scope
+from tests.conftest import NOW, make_event
+
+
+class TestChangeEvent:
+    def test_given_project_container_when_reading_project_id_then_returns_it(self) -> None:
+        assert make_event(5, "solis-dev").project_id == "solis-dev"
+
+    @pytest.mark.parametrize("container", ["folders/123", "organizations/456"])
+    def test_given_non_project_container_when_reading_project_id_then_returns_none(self, container: str) -> None:
+        assert replace(make_event(5), container=container).project_id is None
+
+    def test_given_naive_timestamp_when_creating_then_raises(self) -> None:
+        with pytest.raises(InvalidChangeEventError):
+            replace(make_event(5), timestamp=NOW.replace(tzinfo=None))
+
+    @pytest.mark.parametrize("field_name", ["container", "service", "method", "log_entry_id"])
+    def test_given_empty_required_field_when_creating_then_raises(self, field_name: str) -> None:
+        with pytest.raises(InvalidChangeEventError):
+            replace(make_event(5), **{field_name: ""})
+
+
+class TestScope:
+    def test_given_since_after_until_when_creating_then_raises(self) -> None:
+        with pytest.raises(InvalidScopeError):
+            Scope(since=NOW, until=NOW - timedelta(hours=1))
+
+    def test_given_naive_bounds_when_creating_then_raises(self) -> None:
+        naive = NOW.replace(tzinfo=None)
+        with pytest.raises(InvalidScopeError):
+            Scope(since=naive - timedelta(hours=1), until=naive)
+
+    def test_given_blank_project_when_creating_then_raises(self) -> None:
+        with pytest.raises(InvalidScopeError):
+            Scope(since=NOW - timedelta(hours=1), until=NOW, projects=frozenset({" "}))
+
+
+class TestLogEntryUrl:
+    def test_given_project_change_when_linking_then_targets_the_entry_in_its_project(self) -> None:
+        # when
+        url = log_entry_url(make_event(5, "solis-prd"))
+
+        # then
+        assert url is not None
+        assert url.endswith("?project=solis-prd")
+        assert "insertId%3D%22entry-solis-prd-5%22" in url
+
+    def test_given_folder_change_when_linking_then_returns_none(self) -> None:
+        assert log_entry_url(replace(make_event(5), container="folders/1")) is None

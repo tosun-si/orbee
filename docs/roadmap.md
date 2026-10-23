@@ -1,0 +1,41 @@
+# Roadmap
+
+Orbee grows by the questions it can answer reliably, not by the number of GCP services it
+touches. A capability ships when its answer carries scope, freshness, evidence and its blind
+spots.
+
+## v0.1: what changed
+
+- [x] `org-setup` Terraform module: aggregated sink of Admin Activity audit logs to BigQuery
+- [x] `orbee changes`: changes across projects, filtered by window and project, with evidence links
+- [ ] Coverage: which projects the sink covers, which ones are unreachable
+- [ ] Workload errors: Cloud Run and one data service (Composer or Dataflow)
+- [ ] MCP server exposing the same use cases to Claude Code, Gemini CLI and other MCP clients
+- [ ] Release to PyPI
+
+## v0.2: morning brief
+
+- [ ] `orbee brief`: failures, changes and sensitive IAM changes since yesterday, per team
+- [ ] Ownership file: team ↔ projects ↔ services, so questions use team names
+- [ ] Delivery to a Slack webhook (scheduled Cloud Run job)
+
+## v0.3: access
+
+- [ ] Cloud Asset Inventory export of IAM policies to BigQuery, with daily snapshots and diffs
+- [ ] `orbee iam who <identity>`: every binding of an identity, inherited ones included, nested
+      groups expanded through Cloud Identity
+- [ ] `orbee iam can-access <resource>`: who holds a binding on a resource
+- [ ] Permission doctor: the permission Orbee misses to finish an answer, and a role that grants it
+
+Declared bindings only: IAM conditions are shown, not evaluated; deny policies and principal
+access boundaries are out of scope until stated otherwise.
+
+## Later, driven by real requests
+
+Incident timeline correlating changes and errors, cost changes explained by platform changes,
+quotas, Terraform drift, Security Command Center findings.
+
+## Out of scope
+
+Storing metrics, logs or traces, dashboards, per-application alerting: Cloud Monitoring,
+Grafana and Datadog do that. Writes to the platform.

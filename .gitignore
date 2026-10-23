@@ -1,0 +1,18 @@
+.envrc
+.envrc.local
+.direnv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
+
+# Terraform
+.terraform/
+.terraform.lock.hcl
+*.tfstate*
+
+# IntelliJ / PyCharm project files
+.idea/
+*.iml

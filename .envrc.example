@@ -1,0 +1,14 @@
+# cp .envrc.example .envrc && direnv allow   (.envrc is gitignored)
+export ORBEE_PROJECT=my-platform-tools          # terraform output project_id (org-setup module)
+export ORBEE_AUDIT_DATASET=orbee_audit          # terraform output dataset_id
+# export ORBEE_MAX_BYTES_BILLED=5368709120      # per-query scan limit, default 5 GiB
+
+# venv auto-activation (uv-managed)
+if [ ! -d ".venv" ]; then
+  echo "Creating .venv with uv..."
+  uv venv
+fi
+export VIRTUAL_ENV="$(pwd)/.venv"
+PATH_add "$VIRTUAL_ENV/bin"
+
+source_env_if_exists .envrc.local
