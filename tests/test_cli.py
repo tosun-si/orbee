@@ -159,9 +159,12 @@ class TestFailuresCommand:
 
 
 class TestLazyWiring:
-    def test_given_cli_imported_when_no_command_ran_then_no_cloud_sdk_is_loaded(self) -> None:
+    def test_given_cli_imported_when_no_command_ran_then_no_cloud_or_mcp_sdk_is_loaded(self) -> None:
         # given
-        script = "import sys, orbee.cli; print(sorted(m for m in sys.modules if m.startswith('google.cloud')))"
+        script = (
+            "import sys, orbee.cli; "
+            "print(sorted(m for m in sys.modules if m.startswith(('google.cloud', 'mcp.')) or m == 'mcp'))"
+        )
 
         # when
         result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)

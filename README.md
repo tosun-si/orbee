@@ -14,8 +14,8 @@ Orbee is **read-only**. It does not store your metrics or logs: it exports the a
 the inventory it needs to one BigQuery dataset, queries the sources for the details, and links
 every answer to its evidence in the Google Cloud console.
 
-> Status: pre-alpha. `orbee changes` and `orbee failures` (Cloud Composer) work end to end; see
-> [the roadmap](docs/roadmap.md).
+> Status: pre-alpha. `orbee changes`, `orbee failures` (Cloud Composer) and the MCP server work end
+> to end; see [the roadmap](docs/roadmap.md).
 
 ## How it works
 
@@ -77,6 +77,34 @@ exits with code `3`; when no project can be read, it fails with code `1`.
 
 Every answer states its source, its scope, the time window and when it was collected. A source
 Orbee cannot read is an error, never an empty answer.
+
+## MCP server
+
+`orbee mcp` serves the same questions as read-only MCP tools over stdio: `list_changes` and
+`list_failures`. They return the same payloads as `-o json`, and the server instructions tell
+the agent to keep the answer contract: state source, scope, window and collection time, treat
+unreachable projects as unknown, and present a change near a failure as a hypothesis.
+
+```bash
+# Claude Code
+claude mcp add orbee -e ORBEE_PROJECT=my-platform-tools -e ORBEE_AUDIT_DATASET=orbee_audit -- orbee mcp
+```
+
+```json
+// Gemini CLI: ~/.gemini/settings.json
+{
+  "mcpServers": {
+    "orbee": {
+      "command": "orbee",
+      "args": ["mcp"],
+      "env": { "ORBEE_PROJECT": "my-platform-tools", "ORBEE_AUDIT_DATASET": "orbee_audit" }
+    }
+  }
+}
+```
+
+The server uses your Application Default Credentials, and reads its settings on the first tool
+call: a missing setting comes back as a tool error naming the variable.
 
 ## Principles
 

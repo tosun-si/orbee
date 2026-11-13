@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from importlib.metadata import version
@@ -10,7 +9,8 @@ import typer
 from rich.console import Console
 
 from orbee import render
-from orbee.core.errors import OrbeeError
+from orbee.core import window
+from orbee.core.errors import InvalidWindowError, OrbeeError
 from orbee.settings import load_settings
 from orbee.wiring import Services, gcp_services
 
@@ -24,9 +24,6 @@ app = typer.Typer(
 PARTIAL_EXIT_CODE = 3
 """Exit code of an answer that is missing projects: a script must not read it as all clear."""
 
-_WINDOW = re.compile(r"^(\d+)([mhd])$")
-_UNITS = {"m": "minutes", "h": "hours", "d": "days"}
-
 
 class Output(StrEnum):
     TABLE = "table"
@@ -38,12 +35,11 @@ def services() -> Services:  # monkeypatched in tests
 
 
 def parse_window(value: str) -> timedelta:
-    """`30m`, `24h`, `7d` → timedelta."""
-    match = _WINDOW.match(value.strip())
-    if match is None or int(match.group(1)) == 0:
-        raise typer.BadParameter(f"{value!r}: expected a positive duration such as 30m, 24h or 7d")
-    amount, unit = match.groups()
-    return timedelta(**{_UNITS[unit]: int(amount)})
+    """`30m`, `24h`, `7d` → timedelta, as a usage error for anything else."""
+    try:
+        return window.parse_window(value)
+    except InvalidWindowError as exc:
+        raise typer.BadParameter(str(exc)) from exc
 
 
 def _version_callback(show: bool) -> None:
@@ -113,3 +109,11 @@ def failures(
 def _fail(exc: OrbeeError) -> NoReturn:
     Console(stderr=True).print(f"[red]error:[/] {exc}")
     raise typer.Exit(code=1) from exc
+
+
+@app.command()
+def mcp() -> None:
+    """Serve the same questions as MCP tools over stdio, for Claude Code, Gemini CLI and other MCP clients."""
+    from orbee.mcp import serve  # the MCP SDK is loaded only for this command
+
+    serve()

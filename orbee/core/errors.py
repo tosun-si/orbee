@@ -20,3 +20,7 @@ class ConfigurationError(OrbeeError):
 
 class InvalidFailureError(OrbeeError):
     pass
+
+
+class InvalidWindowError(OrbeeError):
+    pass

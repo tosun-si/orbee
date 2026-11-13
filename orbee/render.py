@@ -1,4 +1,4 @@
-"""CLI output: Rich tables for people, JSON for scripts and agents."""
+"""CLI output: Rich tables for people, JSON (orbee.payloads) for scripts and agents."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from orbee.core.changes import ChangeEvent, ChangesReport
-from orbee.core.evidence import entry_url, log_entry_url
-from orbee.core.failures import FailureGroup, FailuresReport
+from orbee import payloads
+from orbee.core.changes import ChangesReport
+from orbee.core.failures import FailuresReport
 from orbee.core.scope import Scope
 
 _HEADLINE_WIDTH = 160
@@ -42,33 +42,6 @@ def changes_table(report: ChangesReport, console: Console) -> None:
             f"[yellow]Showing the {len(report.changes)} most recent changes only:[/] "
             "narrow --since or --project, or raise --limit."
         )
-
-
-def changes_json(report: ChangesReport) -> str:
-    payload = {
-        "source": report.source,
-        "projects": sorted(report.scope.projects),
-        "since": report.scope.since.isoformat(),
-        "until": report.scope.until.isoformat(),
-        "collected_at": report.collected_at.isoformat(),
-        "truncated": report.truncated,
-        "changes": [_change_json(change) for change in report.changes],
-    }
-    return json.dumps(payload, indent=2)
-
-
-def _change_json(change: ChangeEvent) -> dict[str, str | None]:
-    return {
-        "timestamp": change.timestamp.isoformat(),
-        "container": change.container,
-        "project_id": change.project_id,
-        "actor": change.actor,
-        "service": change.service,
-        "method": change.method,
-        "resource_name": change.resource_name,
-        "log_entry_id": change.log_entry_id,
-        "evidence_url": log_entry_url(change),
-    }
 
 
 def failures_table(report: FailuresReport, console: Console) -> None:
@@ -109,43 +82,12 @@ def failures_table(report: FailuresReport, console: Console) -> None:
         )
 
 
+def changes_json(report: ChangesReport) -> str:
+    return json.dumps(payloads.changes(report), indent=2)
+
+
 def failures_json(report: FailuresReport) -> str:
-    payload = {
-        "source": report.source,
-        "projects": sorted(report.scope.projects),
-        "since": report.scope.since.isoformat(),
-        "until": report.scope.until.isoformat(),
-        "collected_at": report.collected_at.isoformat(),
-        "complete": report.complete,
-        "unreachable": [{"project_id": item.project_id, "reason": item.reason} for item in report.unreachable],
-        "truncated_projects": list(report.truncated_projects),
-        "failures": [_group_json(group) for group in report.groups],
-    }
-    return json.dumps(payload, indent=2)
-
-
-def _group_json(group: FailureGroup) -> dict[str, object]:
-    failure = group.latest
-    task = failure.task
-    return {
-        "kind": failure.kind,
-        "project_id": failure.project_id,
-        "service": failure.service,
-        "workload": failure.workload,
-        "location": failure.location,
-        "source_log": failure.source_log,
-        "dag_id": task.dag_id if task else None,
-        "task_id": task.task_id if task else None,
-        "run": task.run if task else None,
-        "try_number": task.try_number if task else None,
-        "first_seen": group.first_seen.isoformat(),
-        "last_seen": group.last_seen.isoformat(),
-        "entries": group.count,
-        "headline": failure.headline,
-        "message": failure.message,
-        "log_entry_id": failure.log_entry_id,
-        "evidence_url": entry_url(failure.project_id, failure.log_entry_id, failure.timestamp),
-    }
+    return json.dumps(payloads.failures(report), indent=2)
 
 
 def _header(source: str, scope: Scope, collected_at: datetime, console: Console) -> None:

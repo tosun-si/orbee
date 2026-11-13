@@ -11,7 +11,7 @@ spots.
 - [ ] Coverage: which projects the sink covers, which ones are unreachable
 - [x] `orbee failures`: Cloud Composer (Airflow) task, DAG import and component errors, read at the source
 - [ ] Workload errors: Cloud Run, then Dataflow jobs
-- [ ] MCP server exposing the same use cases to Claude Code, Gemini CLI and other MCP clients
+- [x] MCP server (`orbee mcp`, stdio) exposing the same use cases to Claude Code, Gemini CLI and other MCP clients
 - [ ] Release to PyPI
 
 ## v0.2: morning brief
