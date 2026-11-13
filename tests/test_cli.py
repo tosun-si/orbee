@@ -6,6 +6,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
+import click
 import pytest
 import typer
 from typer.testing import CliRunner
@@ -155,7 +156,7 @@ class TestFailuresCommand:
 
         # then
         assert result.exit_code == 2
-        assert "--project" in result.output
+        assert "--project" in click.unstyle(result.output)  # CI forces colors: codes split the option name
 
 
 class TestLazyWiring:
