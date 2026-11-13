@@ -23,6 +23,7 @@ classifiers = [
 ]
 dependencies = [
     "google-cloud-bigquery>=3.27",
+    "google-cloud-logging>=3.11",
     "pydantic-settings>=2.6",
     "rich>=13.9",
     "typer>=0.15",

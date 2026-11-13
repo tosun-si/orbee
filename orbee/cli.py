@@ -4,7 +4,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from importlib.metadata import version
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import typer
 from rich.console import Console
@@ -20,6 +20,9 @@ app = typer.Typer(
     no_args_is_help=True,
     pretty_exceptions_enable=False,
 )
+
+PARTIAL_EXIT_CODE = 3
+"""Exit code of an answer that is missing projects: a script must not read it as all clear."""
 
 _WINDOW = re.compile(r"^(\d+)([mhd])$")
 _UNITS = {"m": "minutes", "h": "hours", "d": "days"}
@@ -72,10 +75,41 @@ def changes(
     try:
         report = services().list_changes(datetime.now(UTC) - window, project or (), limit)
     except OrbeeError as exc:
-        Console(stderr=True).print(f"[red]error:[/] {exc}")
-        raise typer.Exit(code=1) from exc
+        _fail(exc)
 
     if output is Output.JSON:
         typer.echo(render.changes_json(report))
     else:
         render.changes_table(report, Console())
+
+
+@app.command()
+def failures(
+    project: Annotated[
+        list[str], typer.Option("--project", "-p", help="Project ID to read (repeatable, at least one).")
+    ],
+    since: Annotated[str, typer.Option(help="Look-back window: 30m, 24h, 7d.")] = "24h",
+    limit: Annotated[int, typer.Option(min=1, max=10000, help="Maximum error entries read per project.")] = 500,
+    output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
+) -> None:
+    """What failed: Airflow task, DAG import and scheduler errors of Cloud Composer, read at the source.
+
+    Exits with 3 when a project could not be read: its failures are unknown, not absent.
+    """
+    window = parse_window(since)
+    try:
+        report = services().list_failures(datetime.now(UTC) - window, project, limit)
+    except OrbeeError as exc:
+        _fail(exc)
+
+    if output is Output.JSON:
+        typer.echo(render.failures_json(report))
+    else:
+        render.failures_table(report, Console())
+    if report.unreachable:
+        raise typer.Exit(code=PARTIAL_EXIT_CODE)
+
+
+def _fail(exc: OrbeeError) -> NoReturn:
+    Console(stderr=True).print(f"[red]error:[/] {exc}")
+    raise typer.Exit(code=1) from exc

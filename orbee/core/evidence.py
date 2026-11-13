@@ -14,9 +14,14 @@ def log_entry_url(event: ChangeEvent) -> str | None:
     """Logs Explorer on the exact audit log entry; None for entries outside a project."""
     if event.project_id is None:
         return None
-    query = quote(f'insertId="{event.log_entry_id}"', safe="")
-    time_range = f"{_iso(event.timestamp - timedelta(minutes=1))}%2F{_iso(event.timestamp + timedelta(minutes=1))}"
-    return f"{_LOGS_EXPLORER};query={query};timeRange={time_range}?project={event.project_id}"
+    return entry_url(event.project_id, event.log_entry_id, event.timestamp)
+
+
+def entry_url(project_id: str, log_entry_id: str, timestamp: datetime) -> str:
+    """Logs Explorer on one log entry of a project, in a two-minute window around it."""
+    query = quote(f'insertId="{log_entry_id}"', safe="")
+    time_range = f"{_iso(timestamp - timedelta(minutes=1))}%2F{_iso(timestamp + timedelta(minutes=1))}"
+    return f"{_LOGS_EXPLORER};query={query};timeRange={time_range}?project={project_id}"
 
 
 def _iso(moment: datetime) -> str:

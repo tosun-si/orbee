@@ -13,6 +13,7 @@ from functools import cache
 
 from orbee import service
 from orbee.core.changes import ChangesReport
+from orbee.core.failures import FailuresReport
 from orbee.settings import Settings
 
 
@@ -23,6 +24,7 @@ def utc_now() -> datetime:
 @dataclass(frozen=True, slots=True)
 class Services:
     list_changes: Callable[[datetime, Iterable[str], int], ChangesReport]
+    list_failures: Callable[[datetime, Iterable[str], int], FailuresReport]
 
 
 def gcp_services(settings: Settings) -> Services:
@@ -39,8 +41,19 @@ def gcp_services(settings: Settings) -> Services:
             max_bytes_billed=settings.max_bytes_billed,
         )
 
+    @cache
+    def failure_source():
+        from google.cloud import logging as cloud_logging
+
+        from orbee.adapters.cloud_logging import CloudLoggingComposerFailureSource
+
+        return CloudLoggingComposerFailureSource(cloud_logging.Client(project=settings.project))
+
     return Services(
         list_changes=lambda since, projects, limit: service.list_changes(
             since, projects, limit, source=audit_event_source(), clock=utc_now
+        ),
+        list_failures=lambda since, projects, limit: service.list_failures(
+            since, projects, limit, source=failure_source(), clock=utc_now
         ),
     )

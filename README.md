@@ -14,7 +14,8 @@ Orbee is **read-only**. It does not store your metrics or logs: it exports the a
 the inventory it needs to one BigQuery dataset, queries the sources for the details, and links
 every answer to its evidence in the Google Cloud console.
 
-> Status: pre-alpha. `orbee changes` works end to end; see [the roadmap](docs/roadmap.md).
+> Status: pre-alpha. `orbee changes` and `orbee failures` (Cloud Composer) work end to end; see
+> [the roadmap](docs/roadmap.md).
 
 ## How it works
 
@@ -57,6 +58,22 @@ orbee changes --since 24h
 orbee changes --since 7d -p solis-prd -p billing-prd
 orbee changes --since 2h -o json            # with a console link to each log entry
 ```
+
+### What failed: Cloud Composer (Airflow)
+
+```bash
+orbee failures -p solis-dev -p solis-prd --since 12h
+orbee failures -p solis-prd --since 24h -o json   # with a Logs Explorer link to each failure
+```
+
+Failures are read at the source, in Cloud Logging, project by project: nothing is copied. Orbee
+keeps the `ERROR` entries of the Airflow worker, scheduler, triggerer and DAG processor, and
+groups them per task run (every attempt), per broken DAG or per recurring component error.
+Reading a project's logs needs `roles/logging.viewer` on it (granted on the folder or the
+organization, it covers every project below).
+
+A project Orbee cannot read is listed as unreachable, its failures unknown, and the command
+exits with code `3`; when no project can be read, it fails with code `1`.
 
 Every answer states its source, its scope, the time window and when it was collected. A source
 Orbee cannot read is an error, never an empty answer.

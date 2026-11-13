@@ -9,7 +9,8 @@ spots.
 - [x] `org-setup` Terraform module: aggregated sink of Admin Activity audit logs to BigQuery
 - [x] `orbee changes`: changes across projects, filtered by window and project, with evidence links
 - [ ] Coverage: which projects the sink covers, which ones are unreachable
-- [ ] Workload errors: Cloud Run and one data service (Composer or Dataflow)
+- [x] `orbee failures`: Cloud Composer (Airflow) task, DAG import and component errors, read at the source
+- [ ] Workload errors: Cloud Run, then Dataflow jobs
 - [ ] MCP server exposing the same use cases to Claude Code, Gemini CLI and other MCP clients
 - [ ] Release to PyPI
 

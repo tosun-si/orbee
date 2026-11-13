@@ -16,3 +16,7 @@ class SourceUnavailableError(OrbeeError):
 
 class ConfigurationError(OrbeeError):
     pass
+
+
+class InvalidFailureError(OrbeeError):
+    pass
