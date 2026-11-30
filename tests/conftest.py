@@ -18,6 +18,7 @@ from orbee.core.failures import (
     cloud_run_kind,
     composer_kind,
 )
+from orbee.core.permissions import Target
 from orbee.core.scope import Scope
 
 NOW = datetime(2026, 10, 24, 8, 0, tzinfo=UTC)
@@ -162,3 +163,16 @@ def make_run_failure(
         execution=execution,
         http_status=http_status,
     )
+
+
+class FakePermissionChecker:
+    description = "fake permission checker"
+
+    def __init__(self, held: dict[str, list[str]] | None = None, errors: dict[str, str] | None = None) -> None:
+        self._held = held or {}
+        self._errors = errors or {}
+
+    def held(self, target: Target, resource: str, permissions: Sequence[str]) -> list[str]:
+        if resource in self._errors:
+            raise SourceUnavailableError(self._errors[resource])
+        return [permission for permission in permissions if permission in self._held.get(resource, [])]

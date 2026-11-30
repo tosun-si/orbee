@@ -17,3 +17,8 @@ output "parent" {
   description = "ORBEE_PARENT."
   value       = "${var.parent_type == "organization" ? "organizations" : "folders"}/${var.parent_id}"
 }
+
+output "reader_roles" {
+  description = "Roles granted to reader_members on the parent (empty when parent_reader_access is none)."
+  value       = local.parent_reader_roles
+}

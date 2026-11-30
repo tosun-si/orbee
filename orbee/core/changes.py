@@ -8,6 +8,9 @@ from orbee.core.scope import Scope
 
 _PROJECT_PREFIX = "projects/"
 
+ACTIVITY_TABLE = "cloudaudit_googleapis_com_activity"
+"""Table the org-setup log sink writes the Admin Activity audit logs to, in the audit dataset."""
+
 
 @dataclass(frozen=True, slots=True)
 class ChangeEvent:

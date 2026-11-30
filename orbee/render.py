@@ -13,6 +13,7 @@ from orbee import payloads
 from orbee.core.changes import ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.failures import FailuresReport
+from orbee.core.permissions import CheckStatus, DoctorReport, grant_commands
 from orbee.core.scope import Scope
 
 _HEADLINE_WIDTH = 160
@@ -132,12 +133,51 @@ def _last_change(moment: datetime | None, audit_error: str | None) -> str:
     return _fmt(moment) if moment else "[dim]none in window[/]"
 
 
+_STATUS_STYLE = {CheckStatus.OK: "green", CheckStatus.MISSING: "red", CheckStatus.UNKNOWN: "yellow"}
+
+
+def doctor_table(report: DoctorReport, console: Console, member: str) -> None:
+    console.print(f"[bold]Source[/]    {escape(report.source)}")
+    console.print(f"[bold]Collected[/] {_fmt(report.collected_at)} UTC")
+    console.print()
+
+    table = Table()
+    for column in ("Check", "Resource", "Needed by", "Status", "Detail"):
+        table.add_column(column, overflow="fold")
+    for check in report.checks:
+        detail = check.error or ", ".join(check.missing) or check.requirement.purpose
+        if check.nothing_held:
+            detail += " (none held: also check that it exists)"
+        style = _STATUS_STYLE[check.status]
+        table.add_row(
+            check.requirement.target,
+            escape(check.resource),
+            ", ".join(check.requirement.needed_by),
+            f"[{style}]{check.status}[/]",
+            escape(detail),
+        )
+    console.print(table)
+
+    commands = [command for check in report.checks for command in grant_commands(check, member)]
+    if commands:
+        console.print()
+        console.print("[bold]To grant what is missing[/] (an administrator runs, once):")
+        for command in dict.fromkeys(commands):  # same command once, in order
+            console.print(escape(command), soft_wrap=True)
+    elif report.ok:
+        console.print("Every source Orbee is configured to read is readable.")
+
+
 def changes_json(report: ChangesReport) -> str:
     return json.dumps(payloads.changes(report), indent=2)
 
 
 def failures_json(report: FailuresReport) -> str:
     return json.dumps(payloads.failures(report), indent=2)
+
+
+def doctor_json(report: DoctorReport, member: str) -> str:
+    return json.dumps(payloads.doctor(report, member), indent=2)
 
 
 def coverage_json(report: CoverageReport) -> str:

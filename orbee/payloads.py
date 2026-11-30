@@ -12,6 +12,7 @@ from orbee.core.changes import ChangeEvent, ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.evidence import entry_url, log_entry_url
 from orbee.core.failures import FailureGroup, FailuresReport
+from orbee.core.permissions import DoctorReport, grant_commands
 
 
 def changes(report: ChangesReport) -> dict[str, Any]:
@@ -104,5 +105,28 @@ def coverage(report: CoverageReport) -> dict[str, Any]:
                 "logs_error": project.logs_error,
             }
             for project in report.projects
+        ],
+    }
+
+
+def doctor(report: DoctorReport, member: str = "MEMBER") -> dict[str, Any]:
+    return {
+        "source": report.source,
+        "collected_at": report.collected_at.isoformat(),
+        "ok": report.ok,
+        "checks": [
+            {
+                "target": check.requirement.target,
+                "resource": check.resource,
+                "status": check.status,
+                "needed_by": list(check.requirement.needed_by),
+                "purpose": check.requirement.purpose,
+                "permissions": list(check.requirement.permissions),
+                "missing": list(check.missing),
+                "nothing_held": check.nothing_held,
+                "error": check.error,
+                "fix": list(grant_commands(check, member)),
+            }
+            for check in report.checks
         ],
     }

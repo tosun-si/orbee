@@ -18,6 +18,7 @@ from urllib.parse import unquote, urlsplit
 from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound
 from google.cloud import logging
 
+from orbee.adapters._errors import reason
 from orbee.core.errors import SourceUnavailableError
 from orbee.core.failures import (
     CLOUD_RUN,
@@ -130,7 +131,7 @@ class CloudLoggingFailureSource:
         except NotFound:
             return f"project {project} not found"
         except GoogleAPICallError as exc:
-            return f"checking access to the logs of {project} failed: {exc.message}"
+            return f"checking access to the logs of {project} failed: {reason(exc)}"
         if _LIST_PERMISSION not in granted:
             return f"no access to the logs of {project}: you need roles/logging.viewer on it"
         return None
@@ -153,7 +154,7 @@ class CloudLoggingFailureSource:
         except NotFound as exc:
             raise SourceUnavailableError(f"not found: {names}") from exc
         except GoogleAPICallError as exc:
-            raise SourceUnavailableError(f"Cloud Logging read failed: {exc.message}") from exc
+            raise SourceUnavailableError(f"Cloud Logging read failed: {reason(exc)}") from exc
 
 
 def to_failure(entry: Any) -> Failure:

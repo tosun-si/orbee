@@ -14,6 +14,9 @@ spots.
 - [x] Batched Cloud Logging reads (50 projects per call), noisy projects cut and reported, access checked with testIamPermissions
 - [ ] 5xx counts from Cloud Monitoring (request_count) rather than counted log entries, exact even when a service is noisy
 - [ ] Dataflow job failures
+- [x] Orbee Reader custom role: three read permissions on the parent, kept in sync with the code
+- [ ] Projects mode without parent: projects listed in a config file, coverage on that list
+- [ ] Existing sink mode: read an audit dataset or log bucket the organization already exports to
 - [x] MCP server (`orbee mcp`, stdio) exposing the same use cases to Claude Code, Gemini CLI and other MCP clients
 - [ ] Release to PyPI
 
@@ -29,7 +32,7 @@ spots.
 - [ ] `orbee iam who <identity>`: every binding of an identity, inherited ones included, nested
       groups expanded through Cloud Identity
 - [ ] `orbee iam can-access <resource>`: who holds a binding on a resource
-- [ ] Permission doctor: the permission Orbee misses to finish an answer, and a role that grants it
+- [x] `orbee doctor`: the permissions Orbee misses per source, and the commands that grant them
 
 Declared bindings only: IAM conditions are shown, not evaluated; deny policies and principal
 access boundaries are out of scope until stated otherwise.

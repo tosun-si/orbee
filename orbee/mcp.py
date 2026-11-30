@@ -27,7 +27,7 @@ from orbee.wiring import Services, gcp_services, utc_now
 INSTRUCTIONS = """\
 Orbee answers questions about a Google Cloud organization across its projects: what changed
 (Admin Activity audit logs), what failed (Cloud Run services and jobs, Cloud Composer / Airflow)
-and which projects it can see (coverage). It is read-only.
+which projects it can see (coverage) and which permissions it misses (doctor). It is read-only.
 
 When you report an answer:
 - State its source, its projects, its window (since → until, UTC) and its collected_at.
@@ -92,6 +92,19 @@ def build_server(services: Callable[[], Services], clock: Callable[[], datetime]
         """
         report = _answer(lambda: services().coverage(_since(since, clock)))
         return payloads.coverage(report)
+
+    @server.tool(annotations=_READ_ONLY, structured_output=True)
+    def doctor(
+        projects: Annotated[
+            list[str] | None,
+            Field(description="Check these projects instead of the configured organization or folder."),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Which permissions the caller misses to read each source, and the commands an administrator
+        runs to grant them. Call it when a tool reports a source as unreachable or unknown.
+        """
+        report = _answer(lambda: services().doctor(projects or ()))
+        return payloads.doctor(report)
 
     return server
 

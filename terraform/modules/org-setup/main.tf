@@ -75,12 +75,44 @@ resource "google_project_iam_member" "readers_job_user" {
 }
 
 # Reading at the source: list the projects under the parent and read their logs, inherited by
-# every project below it.
+# every project below it. The custom role holds only what Orbee reads: no write permission.
 locals {
+  reader_permissions = [
+    "logging.logEntries.list",
+    "resourcemanager.folders.get",
+    "resourcemanager.projects.get",
+  ]
+
+  role_organization_id = local.is_organization ? var.parent_id : var.organization_id
+  use_custom_role      = var.parent_reader_access == "custom_role"
+  parent_reader_roles = {
+    custom_role      = ["organizations/${coalesce(local.role_organization_id, "unset")}/roles/${var.custom_role_id}"]
+    predefined_roles = ["roles/browser", "roles/logging.viewer"]
+    none             = []
+  }[var.parent_reader_access]
+
   parent_reader_bindings = {
-    for pair in setproduct(var.reader_members, var.parent_reader_roles) : "${pair[1]} ${pair[0]}" => {
+    for pair in setproduct(var.reader_members, local.parent_reader_roles) : "${pair[1]} ${pair[0]}" => {
       member = pair[0]
       role   = pair[1]
+    }
+  }
+}
+
+resource "google_organization_iam_custom_role" "reader" {
+  count = local.use_custom_role ? 1 : 0
+
+  org_id      = local.role_organization_id
+  role_id     = var.custom_role_id
+  title       = "Orbee Reader"
+  description = "Read-only: list the projects and folders, read their log entries."
+  permissions = local.reader_permissions
+  stage       = "GA"
+
+  lifecycle {
+    precondition {
+      condition     = local.role_organization_id != null
+      error_message = "Set organization_id: the custom role is created in the organization above the folder."
     }
   }
 }
@@ -91,6 +123,8 @@ resource "google_organization_iam_member" "readers" {
   org_id = var.parent_id
   role   = each.value.role
   member = each.value.member
+
+  depends_on = [google_organization_iam_custom_role.reader]
 }
 
 resource "google_folder_iam_member" "readers" {
@@ -99,4 +133,6 @@ resource "google_folder_iam_member" "readers" {
   folder = "folders/${var.parent_id}"
   role   = each.value.role
   member = each.value.member
+
+  depends_on = [google_organization_iam_custom_role.reader]
 }

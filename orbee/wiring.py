@@ -12,10 +12,11 @@ from datetime import UTC, datetime
 from functools import cache
 
 from orbee import service
-from orbee.core.changes import ChangesReport
+from orbee.core.changes import ACTIVITY_TABLE, ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.errors import ConfigurationError
 from orbee.core.failures import FailuresReport
+from orbee.core.permissions import DoctorReport
 from orbee.core.scope import parse_parent
 from orbee.settings import Settings
 
@@ -29,6 +30,7 @@ class Services:
     list_changes: Callable[[datetime, Iterable[str], int], ChangesReport]
     list_failures: Callable[[datetime, Iterable[str], int], FailuresReport]
     coverage: Callable[[datetime], CoverageReport]
+    doctor: Callable[[Iterable[str]], DoctorReport]
 
 
 def gcp_services(settings: Settings) -> Services:
@@ -71,6 +73,19 @@ def gcp_services(settings: Settings) -> Services:
 
         return ResourceManagerProjectDirectory(projects_client(), resourcemanager_v3.FoldersClient())
 
+    @cache
+    def permission_checker():
+        from google.cloud import bigquery, resourcemanager_v3
+
+        from orbee.adapters.iam import GcpPermissionChecker
+
+        return GcpPermissionChecker(
+            resourcemanager_v3.OrganizationsClient(),
+            resourcemanager_v3.FoldersClient(),
+            projects_client(),
+            bigquery.Client(project=settings.project),
+        )
+
     parent = parse_parent(settings.parent) if settings.parent else None
 
     def required_parent() -> str:
@@ -99,6 +114,14 @@ def gcp_services(settings: Settings) -> Services:
             directory=project_directory(),
             audit=audit_event_source(),
             logs=failure_source(),
+            clock=utc_now,
+        ),
+        doctor=lambda projects: service.doctor(
+            parent=None if projects else parent,
+            projects=projects,
+            host_project=settings.project,
+            audit_table=f"{settings.project}.{settings.audit_dataset}.{ACTIVITY_TABLE}",
+            checker=permission_checker(),
             clock=utc_now,
         ),
     )

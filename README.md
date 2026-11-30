@@ -47,9 +47,8 @@ Applying it needs `roles/logging.configWriter` and the right to grant roles on t
 (or folder), and the rights to create a dataset and grant roles in `project_id`. The sink creates
 its table with the first exported entry.
 
-The module also grants `reader_members` two read-only roles on the organization (or folder),
-inherited by every project: `roles/browser` to list the projects and `roles/logging.viewer` to
-read the workload logs. Set `parent_reader_roles = []` to grant them project by project instead.
+The module also grants `reader_members` an **Orbee Reader** custom role on the organization (or
+folder), inherited by every project: see [Permissions](#permissions).
 
 ```bash
 uv tool install git+https://github.com/tosun-si/orbee.git
@@ -103,10 +102,43 @@ command exits with code `3`. A project without change in the window is quiet, no
 Every answer states its source, its scope, the time window and when it was collected. A source
 Orbee cannot read is an error, never an empty answer.
 
+### Doctor: what you miss, and how to grant it
+
+```bash
+orbee doctor --member group:platform-team@example.com
+orbee doctor -p solis-dev -p solis-prd        # projects named one by one, without a parent
+```
+
+Checks, with `testIamPermissions`, every permission each source needs, and prints the commands
+an administrator runs to grant what is missing. Orbee never grants anything itself. Exits with
+code `3` when a permission is missing or could not be checked.
+
+## Permissions
+
+Every permission Orbee needs is a read. The list is the contract, short enough to review:
+
+| Where | Permissions | For | Predefined alternative |
+|---|---|---|---|
+| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list` | `coverage`, `failures` | `roles/browser` + `roles/logging.viewer` |
+| Each project, without a parent | `resourcemanager.projects.get`, `logging.logEntries.list` | `failures -p` | `roles/logging.viewer` |
+| Project hosting the dataset | `bigquery.jobs.create` | `changes`, `coverage` | `roles/bigquery.jobUser` |
+| Audit dataset | `bigquery.tables.get`, `bigquery.tables.getData` | `changes`, `coverage` | `roles/bigquery.dataViewer` |
+
+`bigquery.jobs.create` runs queries; without `bigquery.tables.create` or `updateData` it cannot
+write a table. The `org-setup` module creates the first three permissions as the **Orbee Reader**
+custom role (`parent_reader_access = "custom_role"`, the default), or grants the predefined roles
+(`"predefined_roles"`), or nothing (`"none"`) when access is granted project by project. Reading
+every project's logs is the sensitive part: grant it on a folder, or project by project, when the
+whole organization is too wide.
+
+Setting the module up is the one step that writes: creating the sink and granting the roles
+needs `roles/logging.configWriter`, the right to create a custom role and to grant roles on the
+organization or folder, done once by an administrator.
+
 ## MCP server
 
 `orbee mcp` serves the same questions as read-only MCP tools over stdio: `list_changes`,
-`list_failures` and `coverage`. They return the same payloads as `-o json`, and the server instructions tell
+`list_failures`, `coverage` and `doctor`. They return the same payloads as `-o json`, and the server instructions tell
 the agent to keep the answer contract: state source, scope, window and collection time, treat
 unreachable projects as unknown, and present a change near a failure as a hypothesis.
 

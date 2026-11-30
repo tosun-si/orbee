@@ -9,6 +9,7 @@ from typing import Protocol
 from orbee.core.changes import ChangeEvent
 from orbee.core.coverage import ProjectRef
 from orbee.core.failures import FailureRead
+from orbee.core.permissions import Target
 from orbee.core.scope import Scope
 
 
@@ -62,5 +63,23 @@ class ProjectDirectory(Protocol):
         """Active projects under `parent` (`organizations/1`, `folders/2`), nested folders included.
 
         Raises SourceUnavailableError when the parent cannot be browsed.
+        """
+        ...
+
+
+class PermissionChecker(Protocol):
+    """Tells which permissions the caller holds on a resource (testIamPermissions). Read-only."""
+
+    @property
+    def description(self) -> str:
+        """How the permissions are checked, shown with every answer."""
+        ...
+
+    def held(self, target: Target, resource: str, permissions: Sequence[str]) -> list[str]:
+        """The subset of `permissions` the caller holds on `resource`.
+
+        `resource` is `organizations/1`, `folders/2` or `projects/p` for Resource Manager
+        targets, `project.dataset.table` for the audit table. Raises SourceUnavailableError when
+        the resource does not exist or the check fails.
         """
         ...

@@ -16,6 +16,7 @@ from orbee.wiring import Services, utc_now
 from tests.conftest import (
     FakeAuditEventSource,
     FakeFailureSource,
+    FakePermissionChecker,
     FakeProjectDirectory,
     make_event,
     make_failure,
@@ -29,6 +30,7 @@ def _fake_services(
     source: FakeAuditEventSource | None = None,
     failure_source: FakeFailureSource | None = None,
     directory: FakeProjectDirectory | None = None,
+    checker: FakePermissionChecker | None = None,
 ) -> Services:
     audit, failures = source or FakeAuditEventSource(), failure_source or FakeFailureSource()
     parent = PARENT if directory else None
@@ -41,6 +43,14 @@ def _fake_services(
         ),
         coverage=lambda since: service.coverage(
             PARENT, since, directory=directory or FakeProjectDirectory(), audit=audit, logs=failures, clock=utc_now
+        ),
+        doctor=lambda projects: service.doctor(
+            parent=None if projects else PARENT,
+            projects=projects,
+            host_project="platform",
+            audit_table="platform.orbee_audit.cloudaudit_googleapis_com_activity",
+            checker=checker or FakePermissionChecker(),
+            clock=utc_now,
         ),
     )
 
@@ -239,6 +249,46 @@ class TestCoverageCommand:
         assert result.exit_code == cli.PARTIAL_EXIT_CODE
         assert "Audit logs unreadable" in result.output
         assert "unknown" in result.output
+
+
+class TestDoctorCommand:
+    def test_given_missing_permissions_when_running_then_prints_the_grant_commands_and_exits_3(
+        self, monkeypatch
+    ) -> None:
+        # given
+        monkeypatch.setattr(cli, "services", _fake_services)
+
+        # when
+        result = CliRunner().invoke(
+            cli.app, ["doctor", "--member", "group:platform@example.com"], env={"COLUMNS": "250"}
+        )
+
+        # then
+        output = click.unstyle(result.output)
+        assert result.exit_code == cli.PARTIAL_EXIT_CODE
+        assert "gcloud iam roles create orbeeReader --organization=123456789012" in output
+        assert "--member=group:platform@example.com --role=roles/bigquery.jobUser" in output
+
+    def test_given_every_permission_held_when_running_with_json_then_exits_0(self, monkeypatch) -> None:
+        # given
+        held = {
+            PARENT: ["logging.logEntries.list", "resourcemanager.folders.get", "resourcemanager.projects.get"],
+            "projects/platform": ["bigquery.jobs.create"],
+            "platform.orbee_audit.cloudaudit_googleapis_com_activity": [
+                "bigquery.tables.get",
+                "bigquery.tables.getData",
+            ],
+        }
+        monkeypatch.setattr(cli, "services", partial(_fake_services, checker=FakePermissionChecker(held=held)))
+
+        # when
+        result = CliRunner().invoke(cli.app, ["doctor", "-o", "json"])
+
+        # then
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert payload["ok"] is True
+        assert all(check["fix"] == [] for check in payload["checks"])
 
 
 class TestLazyWiring:

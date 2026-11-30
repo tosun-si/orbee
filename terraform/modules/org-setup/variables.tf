@@ -65,13 +65,32 @@ variable "labels" {
   default     = { managed-by = "orbee" }
 }
 
-variable "parent_reader_roles" {
+variable "parent_reader_access" {
   description = <<-EOT
-    Read-only roles granted to reader_members on the organization or folder, inherited by every
-    project below: roles/browser lists the projects (orbee coverage, failures without --project),
-    roles/logging.viewer reads the workload logs (orbee failures). The logs of every project become
-    readable by reader_members: set [] to grant them project by project instead.
+    How reader_members read the projects under the parent (orbee coverage, orbee failures):
+    - custom_role: an "Orbee Reader" role with only resourcemanager.projects.get,
+      resourcemanager.folders.get and logging.logEntries.list, created in the organization;
+    - predefined_roles: roles/browser and roles/logging.viewer (no custom role to create);
+    - none: grant access project by project yourself.
+    Either way, the logs of every project below the parent become readable by reader_members.
   EOT
-  type        = list(string)
-  default     = ["roles/browser", "roles/logging.viewer"]
+  type        = string
+  default     = "custom_role"
+
+  validation {
+    condition     = contains(["custom_role", "predefined_roles", "none"], var.parent_reader_access)
+    error_message = "parent_reader_access must be custom_role, predefined_roles or none."
+  }
+}
+
+variable "organization_id" {
+  description = "Organization the custom role is created in, when parent_type is folder and parent_reader_access is custom_role."
+  type        = string
+  default     = null
+}
+
+variable "custom_role_id" {
+  description = "ID of the Orbee Reader custom role in the organization."
+  type        = string
+  default     = "orbeeReader"
 }

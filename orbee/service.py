@@ -14,8 +14,9 @@ from orbee.core.changes import ChangesReport
 from orbee.core.coverage import CoverageReport, build_coverage
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
 from orbee.core.failures import FailuresReport, group_failures
+from orbee.core.permissions import REQUIREMENTS, Check, DoctorReport, Target, evaluate
 from orbee.core.scope import Scope
-from orbee.ports import AuditEventSource, FailureSource, ProjectDirectory
+from orbee.ports import AuditEventSource, FailureSource, PermissionChecker, ProjectDirectory
 
 
 def list_changes(
@@ -118,3 +119,41 @@ def coverage(
         projects=build_coverage(listed, last_changes, logs_errors),
         audit_error=audit_error,
     )
+
+
+def doctor(
+    *,
+    parent: str | None,
+    projects: Iterable[str],
+    host_project: str | None,
+    audit_table: str | None,
+    checker: PermissionChecker,
+    clock: Callable[[], datetime],
+) -> DoctorReport:
+    """Which permissions the caller misses for each source Orbee is configured to read.
+
+    Checks the parent (or each named project when there is no parent), the project hosting the
+    audit dataset and the audit table. A check that cannot run is reported as unknown, with its
+    reason, never as passed.
+    """
+    targets: list[tuple[Target, str]] = []
+    if parent:
+        targets.append((Target.PARENT, parent))
+    targets += [(Target.PROJECT, f"projects/{project}") for project in sorted(set(projects))]
+    if host_project:
+        targets.append((Target.HOST_PROJECT, f"projects/{host_project}"))
+    if audit_table:
+        targets.append((Target.AUDIT_TABLE, audit_table))
+    if not targets:
+        raise InvalidScopeError("nothing to check: set ORBEE_PARENT or name a project")
+
+    checks = []
+    for target, resource in targets:
+        requirement = REQUIREMENTS[target]
+        try:
+            held = checker.held(target, resource, requirement.permissions)
+        except SourceUnavailableError as exc:
+            checks.append(Check(requirement, resource, error=str(exc)))
+            continue
+        checks.append(evaluate(requirement, resource, held))
+    return DoctorReport(source=checker.description, collected_at=clock(), checks=tuple(checks))

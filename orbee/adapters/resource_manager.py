@@ -11,6 +11,7 @@ from collections import defaultdict
 from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound
 from google.cloud import resourcemanager_v3
 
+from orbee.adapters._errors import reason
 from orbee.core.coverage import ProjectRef
 from orbee.core.errors import SourceUnavailableError
 
@@ -42,7 +43,7 @@ class ResourceManagerProjectDirectory:
         except NotFound as exc:
             raise SourceUnavailableError(f"{parent} not found") from exc
         except GoogleAPICallError as exc:
-            raise SourceUnavailableError(f"listing the projects under {parent} failed: {exc.message}") from exc
+            raise SourceUnavailableError(f"listing the projects under {parent} failed: {reason(exc)}") from exc
         return sorted(refs, key=lambda ref: ref.project_id)
 
     def _subtree(self, parent: str) -> set[str]:

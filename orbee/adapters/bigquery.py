@@ -11,11 +11,10 @@ from datetime import datetime
 from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound
 from google.cloud import bigquery
 
-from orbee.core.changes import ChangeEvent
+from orbee.adapters._errors import reason
+from orbee.core.changes import ACTIVITY_TABLE, ChangeEvent
 from orbee.core.errors import SourceUnavailableError
 from orbee.core.scope import Scope
-
-ACTIVITY_TABLE = "cloudaudit_googleapis_com_activity"
 
 QueryParameter = bigquery.ScalarQueryParameter | bigquery.ArrayQueryParameter
 
@@ -100,7 +99,7 @@ class BigQueryAuditEventSource:
                 "and roles/bigquery.jobUser on its project"
             ) from exc
         except GoogleAPICallError as exc:
-            raise SourceUnavailableError(f"BigQuery query on {self._table} failed: {exc.message}") from exc
+            raise SourceUnavailableError(f"BigQuery query on {self._table} failed: {reason(exc)}") from exc
 
 
 def _to_event(row: bigquery.Row) -> ChangeEvent:

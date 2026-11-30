@@ -10,6 +10,7 @@ from tests.conftest import (
     NOW,
     FakeAuditEventSource,
     FakeFailureSource,
+    FakePermissionChecker,
     FakeProjectDirectory,
     make_event,
     make_failure,
@@ -285,3 +286,59 @@ class TestCoverage:
         # then
         assert (report.audit_error, report.complete) == ("fake source is down", False)
         assert [project.project_id for project in report.projects] == ["solis-dev"]
+
+
+class TestDoctor:
+    def test_given_parent_and_audit_when_checking_then_checks_each_source_once(self) -> None:
+        # given
+        checker = FakePermissionChecker(
+            held={
+                PARENT: ["logging.logEntries.list", "resourcemanager.folders.get", "resourcemanager.projects.get"],
+                "projects/platform": ["bigquery.jobs.create"],
+            },
+            errors={"platform.orbee_audit.t": "platform.orbee_audit.t not found"},
+        )
+
+        # when
+        report = service.doctor(
+            parent=PARENT,
+            projects=[],
+            host_project="platform",
+            audit_table="platform.orbee_audit.t",
+            checker=checker,
+            clock=_clock,
+        )
+
+        # then
+        assert [(check.requirement.target, check.status) for check in report.checks] == [
+            ("parent", "ok"),
+            ("host_project", "ok"),
+            ("audit_table", "unknown"),
+        ]
+        assert report.ok is False
+
+    def test_given_projects_without_parent_when_checking_then_checks_each_project(self) -> None:
+        # given
+        checker = FakePermissionChecker(held={"projects/a": ["logging.logEntries.list"]})
+
+        # when
+        report = service.doctor(
+            parent=None, projects=["b", "a"], host_project=None, audit_table=None, checker=checker, clock=_clock
+        )
+
+        # then
+        assert [(check.resource, check.missing) for check in report.checks] == [
+            ("projects/a", ("resourcemanager.projects.get",)),
+            ("projects/b", ("logging.logEntries.list", "resourcemanager.projects.get")),
+        ]
+
+    def test_given_nothing_configured_when_checking_then_rejects_it(self) -> None:
+        with pytest.raises(InvalidScopeError, match="nothing to check"):
+            service.doctor(
+                parent=None,
+                projects=[],
+                host_project=None,
+                audit_table=None,
+                checker=FakePermissionChecker(),
+                clock=_clock,
+            )

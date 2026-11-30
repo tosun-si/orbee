@@ -136,6 +136,35 @@ def coverage(
 
 
 @app.command()
+def doctor(
+    project: Annotated[
+        list[str] | None,
+        typer.Option("--project", "-p", help="Check this project (repeatable) instead of ORBEE_PARENT."),
+    ] = None,
+    member: Annotated[
+        str, typer.Option(help="Principal to grant in the printed commands, e.g. group:platform@example.com.")
+    ] = "MEMBER",
+    output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
+) -> None:
+    """Which permissions you miss to read each source, and the commands that grant them.
+
+    Only checks (testIamPermissions): Orbee never grants anything. Exits with 3 when a
+    permission is missing or could not be checked.
+    """
+    try:
+        report = services().doctor(project or ())
+    except OrbeeError as exc:
+        _fail(exc)
+
+    if output is Output.JSON:
+        typer.echo(render.doctor_json(report, member))
+    else:
+        render.doctor_table(report, Console(), member)
+    if not report.ok:
+        raise typer.Exit(code=PARTIAL_EXIT_CODE)
+
+
+@app.command()
 def mcp() -> None:
     """Serve the same questions as MCP tools over stdio, for Claude Code, Gemini CLI and other MCP clients."""
     from orbee.mcp import serve  # the MCP SDK is loaded only for this command
