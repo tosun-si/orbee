@@ -53,9 +53,10 @@ A project whose logs cannot be read is listed as unreachable, its changes unknow
 command exits with code `3`.
 
 `--method`, `--resource` and `--actor` filter at the source, before `--limit`. Cloud Logging
-still scans every entry of the window in each project it reads: over months, name the projects
-(`-p`), or use the BigQuery source. On an organization with Apigee, 200 days take 8 minutes for
-every project and under a minute for one.
+still scans every entry of the window, one call after the other inside a call: Orbee reads 5
+projects per call and long windows in time slices, 32 reads at a time, within the read quota (200
+requests per minute per user, retried with a backoff). On an 84-project organization with Apigee,
+a rare method over 200 days takes about 25 seconds.
 
 #### Optional: the BigQuery audit source
 

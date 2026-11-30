@@ -80,9 +80,8 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         Reads the Admin Activity audit logs across the organization or folder. Most recent first;
         `truncated` tells a cut answer, and a project listed in `unreachable` could not be read:
         its changes are unknown, not absent. To answer "who changed X", narrow with method, resource
-        or actor and widen the window (up to 400d): the filter applies before the limit. Over more
-        than a few days, also name the projects: Cloud Logging scans every entry of the window of
-        each project it reads (minutes for a whole organization, seconds for one project).
+        or actor and widen the window (up to 400d): the filter applies before the limit. A long
+        window across the organization takes up to half a minute; naming the projects is faster.
         """
         report = _answer(
             lambda: services(audit_source=source).list_changes(

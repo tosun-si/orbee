@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import timedelta
+import re
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from google.api_core.exceptions import PermissionDenied
+from google.api_core.exceptions import PermissionDenied, ResourceExhausted
 from google.cloud.audit.audit_log_pb2 import AuditLog, AuthenticationInfo
 from google.protobuf.any_pb2 import Any as AnyProto
 
@@ -35,19 +36,30 @@ def _entry(container: str = "projects/solis-dev", minutes_ago: int = 0, payload:
     )
 
 
+def _bounds(query: str) -> tuple[datetime, datetime]:
+    since = re.search(r'timestamp>="([^"]+)"', query).group(1)
+    until = re.search(r'timestamp<"([^"]+)"', query).group(1)
+    return datetime.fromisoformat(since), datetime.fromisoformat(until)
+
+
 class _Client:
     """Returns, most recent first, the entries written to the containers named in resource_names."""
 
-    def __init__(self, entries: list[Any] | None = None, error: Exception | None = None) -> None:
+    def __init__(self, entries: list[Any] | None = None, errors: list[Exception] | None = None) -> None:
         self._entries = entries or []
-        self._error = error
+        self._errors = list(errors or [])
         self.calls: list[list[str]] = []
 
-    def list_entries(self, *, resource_names: list[str], max_results: int, **_: Any):
+    def list_entries(self, *, resource_names: list[str], max_results: int, filter_: str, **_: Any):
         self.calls.append(resource_names)
-        if self._error:
-            raise self._error
-        matching = [entry for entry in self._entries if entry.log_name.split("/logs/")[0] in resource_names]
+        if self._errors:
+            raise self._errors.pop(0)
+        since, until = _bounds(filter_)
+        matching = [
+            entry
+            for entry in self._entries
+            if entry.log_name.split("/logs/")[0] in resource_names and since <= entry.timestamp < until
+        ]
         return iter(sorted(matching, key=lambda entry: entry.timestamp, reverse=True)[:max_results])
 
 
@@ -137,7 +149,7 @@ class TestListChanges:
     def test_given_several_batches_when_listing_then_keeps_the_most_recent_across_them(self) -> None:
         # given
         client = _Client(
-            [_entry("projects/solis-dev", 1), _entry("projects/solis-dev", 2), _entry("projects/solis-prd", 0)]
+            [_entry("projects/solis-dev", 2), _entry("projects/solis-dev", 3), _entry("projects/solis-prd", 1)]
         )
         source = CloudLoggingAuditEventSource(client, batch_size=1)
 
@@ -145,7 +157,7 @@ class TestListChanges:
         changes = source.list_changes(WINDOW, limit=2)
 
         # then
-        assert [change.log_entry_id for change in changes] == ["projects/solis-prd-0", "projects/solis-dev-1"]
+        assert [change.log_entry_id for change in changes] == ["projects/solis-prd-1", "projects/solis-dev-2"]
         assert sorted(client.calls) == [["projects/solis-dev"], ["projects/solis-prd"]]
 
     def test_given_no_project_when_listing_then_rejects_the_scope(self) -> None:
@@ -153,9 +165,58 @@ class TestListChanges:
             CloudLoggingAuditEventSource(_Client()).list_changes(Scope(since=WINDOW.since, until=NOW), limit=10)
 
     def test_given_no_access_when_listing_then_raises_instead_of_reporting_no_change(self) -> None:
-        source = CloudLoggingAuditEventSource(_Client(error=PermissionDenied("denied")))
+        source = CloudLoggingAuditEventSource(_Client(errors=[PermissionDenied("denied")]))
 
         with pytest.raises(SourceUnavailableError, match=r"roles/logging\.viewer"):
+            source.list_changes(WINDOW, limit=10)
+
+
+class TestLongWindow:
+    """A long window is read in time slices, in parallel, within a budget of calls."""
+
+    def test_given_a_long_window_when_listing_then_reads_slices_and_keeps_the_most_recent(self) -> None:
+        # given
+        entries = [_entry("projects/solis-dev", minutes_ago=days * 24 * 60) for days in (1, 50, 90, 150)]
+        client = _Client(entries)
+        source = CloudLoggingAuditEventSource(client, slice_span=timedelta(days=20))
+        scope = Scope(since=NOW - timedelta(days=200), until=NOW, projects=frozenset({"solis-dev"}))
+
+        # when
+        changes = source.list_changes(scope, limit=3)
+
+        # then
+        assert len(client.calls) == 10
+        assert [change.timestamp for change in changes] == [entry.timestamp for entry in entries[:3]]
+
+    def test_given_many_batches_when_listing_then_slices_stay_within_the_call_budget(self) -> None:
+        # given
+        client = _Client()
+        source = CloudLoggingAuditEventSource(client, batch_size=1, slice_span=timedelta(days=1), call_budget=6)
+        scope = Scope(since=NOW - timedelta(days=30), until=NOW, projects=frozenset({"a", "b", "c"}))
+
+        # when
+        source.list_changes(scope, limit=10)
+
+        # then
+        assert len(client.calls) == 6
+
+    def test_given_a_throttled_read_when_listing_then_waits_and_retries(self) -> None:
+        # given
+        waits: list[float] = []
+        client = _Client([_entry(minutes_ago=1)], errors=[ResourceExhausted("quota"), ResourceExhausted("quota")])
+        source = CloudLoggingAuditEventSource(client, sleep=waits.append)
+
+        # when
+        changes = source.list_changes(WINDOW, limit=10)
+
+        # then
+        assert (len(changes), waits) == (1, [1, 2])
+
+    def test_given_a_read_still_throttled_when_listing_then_raises_instead_of_reporting_no_change(self) -> None:
+        client = _Client(errors=[ResourceExhausted("quota")] * 3)
+        source = CloudLoggingAuditEventSource(client, retries=2, sleep=lambda _: None)
+
+        with pytest.raises(SourceUnavailableError, match="quota"):
             source.list_changes(WINDOW, limit=10)
 
 
