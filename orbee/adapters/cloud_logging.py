@@ -1,85 +1,209 @@
-"""Cloud Composer (Airflow) errors, read from Cloud Logging at the source: nothing is copied.
+"""Workload errors read from Cloud Logging at the source, nothing copied: Cloud Run and Cloud Composer.
 
-Composer writes every Airflow component to Cloud Logging under the `cloud_composer_environment`
-resource; task logs carry the DAG, task, run and try number as entry labels. One call per
-project: Cloud Logging bills no read, so the bound is the number of entries read (`limit`).
+One call covers both products and a batch of projects. Cloud Run writes 5xx request logs at ERROR, and its
+container failures (crash, memory limit, startup probe) to `run.googleapis.com/varlog/system`;
+Composer writes every Airflow component, task logs labelled with the DAG, task, run and try.
+Cloud Logging bills no read: the bound is the number of entries read (`limit`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import unquote, urlsplit
 
 from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound
 from google.cloud import logging
 
 from orbee.core.errors import SourceUnavailableError
-from orbee.core.failures import Failure, TaskRef
+from orbee.core.failures import (
+    CLOUD_RUN,
+    COMPOSER,
+    Failure,
+    FailureRead,
+    TaskRef,
+    UnreachableProject,
+    cloud_run_kind,
+    composer_kind,
+)
 
 COMPOSER_LOGS = ("airflow-worker", "airflow-scheduler", "airflow-triggerer", "airflow-dag-processor-manager")
+_COMPOSER_RESOURCE = "cloud_composer_environment"
+_CLOUD_RUN_RESOURCES = ("cloud_run_revision", "cloud_run_job")
+_EXECUTION_LABEL = "run.googleapis.com/execution_name"
 _MAX_PAGE_SIZE = 1000
+_LIST_PERMISSION = "logging.logEntries.list"
+
+IamTester = Callable[[str, list[str]], list[str]]
+"""(project, permissions) → the permissions the caller holds on the project."""
 
 
-def build_composer_failures_filter(since: datetime, until: datetime) -> str:
-    """Logging query: errors of the Airflow components of every Composer environment of the project."""
-    logs = " OR ".join(f'log_id("{log}")' for log in COMPOSER_LOGS)
+def build_failures_filter(since: datetime, until: datetime) -> str:
+    """Logging query: errors of Cloud Run services and jobs, and of the Airflow components of Composer."""
+    composer_logs = " OR ".join(f'log_id("{log}")' for log in COMPOSER_LOGS)
+    cloud_run = " OR ".join(f'resource.type="{resource}"' for resource in _CLOUD_RUN_RESOURCES)
     return "\n".join(
         [
-            'resource.type="cloud_composer_environment"',
             "severity>=ERROR",
             f'timestamp>="{_rfc3339(since)}"',
             f'timestamp<"{_rfc3339(until)}"',
-            f"({logs})",
+            f'((resource.type="{_COMPOSER_RESOURCE}" AND ({composer_logs})) OR {cloud_run})',
         ]
     )
 
 
-class CloudLoggingComposerFailureSource:
-    def __init__(self, client: logging.Client) -> None:
+class CloudLoggingFailureSource:
+    """Reads the projects in batches: one Cloud Logging call covers up to `batch_size` projects.
+
+    Access is checked first with testIamPermissions, which is fast and spends no Logging quota.
+    When a batch read hits the limit, the noisiest project keeps its entries and is reported as
+    truncated, and the batch is read again without it: one noisy service cannot hide the others.
+    """
+
+    def __init__(
+        self,
+        client: logging.Client,
+        iam: IamTester,
+        batch_size: int = 50,
+        max_rounds: int = 5,
+        workers: int = 8,
+    ) -> None:
         self._client = client
+        self._iam = iam
+        self._batch_size = batch_size
+        self._max_rounds = max_rounds
+        self._workers = workers
 
     @property
     def description(self) -> str:
-        return f"Cloud Logging (Cloud Composer: {', '.join(COMPOSER_LOGS)}; severity >= ERROR)"
+        return "Cloud Logging (Cloud Run services and jobs; Cloud Composer Airflow components; severity >= ERROR)"
 
-    def list_failures(self, project: str, since: datetime, until: datetime, limit: int) -> list[Failure]:
+    def unreadable(self, projects: Sequence[str]) -> dict[str, str]:
+        with ThreadPoolExecutor(max_workers=self._workers) as pool:
+            reasons = dict(zip(projects, pool.map(self._access_error, projects), strict=True))
+        return {project: reason for project, reason in reasons.items() if reason is not None}
+
+    def read_failures(self, projects: Sequence[str], since: datetime, until: datetime, limit: int) -> FailureRead:
+        unreachable = self.unreadable(projects)
+        readable = [project for project in projects if project not in unreachable]
+        query = build_failures_filter(since, until)
+        failures: list[Failure] = []
+        truncated: list[str] = []
+        for start in range(0, len(readable), self._batch_size):
+            batch = readable[start : start + self._batch_size]
+            try:
+                batch_failures, batch_truncated = self._read_batch(batch, query, limit)
+            except SourceUnavailableError as exc:
+                unreachable.update(dict.fromkeys(batch, str(exc)))
+                continue
+            failures += batch_failures
+            truncated += batch_truncated
+        return FailureRead(
+            failures=tuple(failures),
+            unreachable=tuple(UnreachableProject(project, reason) for project, reason in sorted(unreachable.items())),
+            truncated_projects=tuple(sorted(truncated)),
+        )
+
+    def _read_batch(self, projects: list[str], query: str, limit: int) -> tuple[list[Failure], list[str]]:
+        pending, kept, truncated = list(projects), [], []
+        for round_number in range(1, self._max_rounds + 1):
+            # One extra entry tells a complete read from a cut one.
+            failures = [to_failure(entry) for entry in self._read(pending, query, limit + 1)]
+            if len(failures) <= limit:
+                return kept + failures, truncated
+            if round_number == self._max_rounds or len(pending) == 1:
+                return kept + failures[:limit], truncated + pending
+            noisiest = Counter(failure.project_id for failure in failures).most_common(1)[0][0]
+            kept += [failure for failure in failures[:limit] if failure.project_id == noisiest]
+            truncated.append(noisiest)
+            pending.remove(noisiest)
+        return kept, truncated + pending
+
+    def _access_error(self, project: str) -> str | None:
+        try:
+            granted = self._iam(project, [_LIST_PERMISSION])
+        except Forbidden:
+            granted = []
+        except NotFound:
+            return f"project {project} not found"
+        except GoogleAPICallError as exc:
+            return f"checking access to the logs of {project} failed: {exc.message}"
+        if _LIST_PERMISSION not in granted:
+            return f"no access to the logs of {project}: you need roles/logging.viewer on it"
+        return None
+
+    def _read(self, projects: Sequence[str], query: str, limit: int) -> list[Any]:
+        names = ", ".join(projects)
         try:
             # Entries are fetched page by page while iterating: errors surface inside list().
-            entries = list(
+            return list(
                 self._client.list_entries(
-                    resource_names=[f"projects/{project}"],
-                    filter_=build_composer_failures_filter(since, until),
+                    resource_names=[f"projects/{project}" for project in projects],
+                    filter_=query,
                     order_by=logging.DESCENDING,
                     max_results=limit,
                     page_size=min(limit, _MAX_PAGE_SIZE),
                 )
             )
         except Forbidden as exc:
-            raise SourceUnavailableError(
-                f"no access to the logs of {project}: you need roles/logging.viewer on it"
-            ) from exc
+            raise SourceUnavailableError(f"no access to the logs of {names}: you need roles/logging.viewer") from exc
         except NotFound as exc:
-            raise SourceUnavailableError(f"project {project} not found") from exc
+            raise SourceUnavailableError(f"not found: {names}") from exc
         except GoogleAPICallError as exc:
-            raise SourceUnavailableError(f"Cloud Logging read on {project} failed: {exc.message}") from exc
-        return [to_failure(project, entry) for entry in entries]
+            raise SourceUnavailableError(f"Cloud Logging read failed: {exc.message}") from exc
 
 
-def to_failure(project: str, entry: Any) -> Failure:
-    """A Composer log entry (google.cloud.logging LogEntry) as a Failure."""
-    resource_labels = (entry.resource.labels if entry.resource else None) or {}
-    labels = entry.labels or {}
+def to_failure(entry: Any) -> Failure:
+    """A Cloud Run or Composer log entry (google.cloud.logging LogEntry) as a Failure."""
+    project = _resource_labels(entry).get("project_id") or _log_project(entry.log_name)
+    resource_type = entry.resource.type if entry.resource else ""
+    if resource_type == _COMPOSER_RESOURCE:
+        return _composer_failure(project, entry)
+    return _cloud_run_failure(project, entry)
+
+
+def _composer_failure(project: str, entry: Any) -> Failure:
+    resource_labels = _resource_labels(entry)
+    source_log = _log_id(entry.log_name)
+    message = _message(entry.payload)
+    task = _task(entry.labels or {})
     return Failure(
         timestamp=entry.timestamp,
-        project_id=resource_labels.get("project_id") or project,
-        service="composer",
+        project_id=project,
+        service=COMPOSER,
         workload=resource_labels.get("environment_name") or "unknown",
         location=resource_labels.get("location") or "",
-        source_log=entry.log_name.rsplit("/", 1)[-1] if entry.log_name else "unknown",
-        message=_message(entry.payload),
+        source_log=source_log,
+        kind=composer_kind(task, source_log, message),
+        message=message,
         log_entry_id=entry.insert_id,
-        task=_task(labels),
+        task=task,
+    )
+
+
+def _cloud_run_failure(project: str, entry: Any) -> Failure:
+    resource_labels = _resource_labels(entry)
+    source_log = _log_id(entry.log_name)
+    execution = (entry.labels or {}).get(_EXECUTION_LABEL)
+    request = entry.http_request or {}
+    status = request.get("status")
+    request_line = _request_line(request) if status else ""
+    message = "\n".join(part for part in (request_line, _message(entry.payload)) if part)
+    return Failure(
+        timestamp=entry.timestamp,
+        project_id=project,
+        service=CLOUD_RUN,
+        workload=resource_labels.get("service_name") or resource_labels.get("job_name") or "unknown",
+        location=resource_labels.get("location") or "",
+        source_log=source_log,
+        kind=cloud_run_kind(source_log, execution),
+        message=message,
+        log_entry_id=entry.insert_id,
+        execution=execution,
+        http_status=int(status) if status else None,
     )
 
 
@@ -96,11 +220,37 @@ def _task(labels: Mapping[str, str]) -> TaskRef | None:
     )
 
 
+def _request_line(request: Mapping[str, Any]) -> str:
+    """`HTTP 503 GET /orders/12`: the path without host and query string, which may carry secrets."""
+    path = urlsplit(request.get("requestUrl") or "").path or "/"
+    return f"HTTP {request['status']} {request.get('requestMethod') or ''} {path}".replace("  ", " ")
+
+
+def _resource_labels(entry: Any) -> Mapping[str, str]:
+    return (entry.resource.labels if entry.resource else None) or {}
+
+
+def _log_project(log_name: str | None) -> str:
+    """`projects/p/logs/...` → `p`."""
+    parts = (log_name or "").split("/")
+    return parts[1] if len(parts) > 2 and parts[0] == "projects" else "unknown"
+
+
+def _log_id(log_name: str | None) -> str:
+    """`projects/p/logs/run.googleapis.com%2Frequests` → `run.googleapis.com/requests`."""
+    if not log_name or "/logs/" not in log_name:
+        return "unknown"
+    return unquote(log_name.split("/logs/", 1)[1])
+
+
 def _message(payload: Any) -> str:
     if isinstance(payload, str):
         return payload
     if isinstance(payload, Mapping):
-        return str(payload.get("message") or payload)
+        # Audit logs (a job execution that failed) carry their message in status.message.
+        status = payload.get("status")
+        status_message = status.get("message") if isinstance(status, Mapping) else None
+        return str(payload.get("message") or payload.get("msg") or status_message or dict(payload))
     return "" if payload is None else str(payload)
 
 

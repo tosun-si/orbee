@@ -1,6 +1,7 @@
 # cp .envrc.example .envrc && direnv allow   (.envrc is gitignored)
 export ORBEE_PROJECT=my-platform-tools          # terraform output project_id (org-setup module)
 export ORBEE_AUDIT_DATASET=orbee_audit          # terraform output dataset_id
+export ORBEE_PARENT=organizations/123456789012  # org or folder covered (coverage, failures without -p)
 # export ORBEE_MAX_BYTES_BILLED=5368709120      # per-query scan limit, default 5 GiB
 
 # venv auto-activation (uv-managed)

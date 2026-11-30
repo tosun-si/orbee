@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from orbee.core.changes import ChangeEvent, ChangesReport
+from orbee.core.coverage import CoverageReport
 from orbee.core.evidence import entry_url, log_entry_url
 from orbee.core.failures import FailureGroup, FailuresReport
 
@@ -44,6 +45,7 @@ def failures(report: FailuresReport) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "source": report.source,
         "projects": sorted(report.scope.projects),
+        "discovered_under": report.discovered_under,
         "since": report.scope.since.isoformat(),
         "until": report.scope.until.isoformat(),
         "collected_at": report.collected_at.isoformat(),
@@ -65,6 +67,9 @@ def _group_json(group: FailureGroup) -> dict[str, object]:
         "workload": failure.workload,
         "location": failure.location,
         "source_log": failure.source_log,
+        "subject": failure.subject,
+        "http_status": failure.http_status,
+        "execution": failure.execution,
         "dag_id": task.dag_id if task else None,
         "task_id": task.task_id if task else None,
         "run": task.run if task else None,
@@ -76,4 +81,28 @@ def _group_json(group: FailureGroup) -> dict[str, object]:
         "message": failure.message,
         "log_entry_id": failure.log_entry_id,
         "evidence_url": entry_url(failure.project_id, failure.log_entry_id, failure.timestamp),
+    }
+
+
+def coverage(report: CoverageReport) -> dict[str, Any]:
+    return {
+        "parent": report.parent,
+        "sources": list(report.sources),
+        "since": report.scope.since.isoformat(),
+        "until": report.scope.until.isoformat(),
+        "collected_at": report.collected_at.isoformat(),
+        "complete": report.complete,
+        "audit_error": report.audit_error,
+        "blind_spots": len(report.blind_spots),
+        "projects": [
+            {
+                "project_id": project.project_id,
+                "display_name": project.display_name,
+                "listed": project.listed,
+                "last_change": project.last_change.isoformat() if project.last_change else None,
+                "logs_readable": project.logs_error is None,
+                "logs_error": project.logs_error,
+            }
+            for project in report.projects
+        ],
     }

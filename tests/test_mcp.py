@@ -39,7 +39,7 @@ class TestTools:
         tools = anyio.run(list_tools)
 
         # then
-        assert {tool.name for tool in tools} == {"list_changes", "list_failures"}
+        assert {tool.name for tool in tools} == {"coverage", "list_changes", "list_failures"}
         assert all(tool.annotations.read_only_hint and not tool.annotations.destructive_hint for tool in tools)
 
 
@@ -106,9 +106,9 @@ class TestListFailuresTool:
     @pytest.mark.parametrize(
         "arguments",
         [
-            # --- Case 1: no project at all ---
+            # --- Case 1: no project and no organization configured ---
             {},
-            # --- Case 2: an empty project list ---
+            # --- Case 2: an empty project list and no organization configured ---
             {"projects": []},
             # --- Case 3: a limit out of range ---
             {"projects": ["solis-dev"], "limit": 0},
@@ -138,4 +138,4 @@ class TestStdioServer:
         tools = anyio.run(list_tools)
 
         # then
-        assert {tool.name for tool in tools} == {"list_changes", "list_failures"}
+        assert {tool.name for tool in tools} == {"coverage", "list_changes", "list_failures"}

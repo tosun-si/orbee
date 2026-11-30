@@ -6,6 +6,8 @@ folder) to a single table partitioned on `timestamp`: one query covers every pro
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound
 from google.cloud import bigquery
 
@@ -35,6 +37,26 @@ LIMIT @limit
 """
 
 
+_LAST_CHANGE_SQL = """
+SELECT
+  REGEXP_EXTRACT(logName, r'^projects/([^/]+)/') AS project_id,
+  MAX(timestamp) AS last_change
+FROM `{table}`
+WHERE timestamp >= @since
+  AND timestamp < @until
+GROUP BY project_id
+HAVING project_id IS NOT NULL
+"""
+
+
+def build_last_change_query(table: str, scope: Scope) -> tuple[str, list[QueryParameter]]:
+    parameters: list[QueryParameter] = [
+        bigquery.ScalarQueryParameter("since", "TIMESTAMP", scope.since),
+        bigquery.ScalarQueryParameter("until", "TIMESTAMP", scope.until),
+    ]
+    return _LAST_CHANGE_SQL.format(table=table), parameters
+
+
 def build_changes_query(table: str, scope: Scope, limit: int) -> tuple[str, list[QueryParameter]]:
     parameters: list[QueryParameter] = [
         bigquery.ScalarQueryParameter("since", "TIMESTAMP", scope.since),
@@ -57,10 +79,16 @@ class BigQueryAuditEventSource:
         return f"BigQuery {self._dataset} (Admin Activity audit logs)"
 
     def list_changes(self, scope: Scope, limit: int) -> list[ChangeEvent]:
-        sql, parameters = build_changes_query(self._table, scope, limit)
+        return [_to_event(row) for row in self._query(*build_changes_query(self._table, scope, limit))]
+
+    def last_change_per_project(self, scope: Scope) -> dict[str, datetime]:
+        rows = self._query(*build_last_change_query(self._table, scope))
+        return {row["project_id"]: row["last_change"] for row in rows}
+
+    def _query(self, sql: str, parameters: list[QueryParameter]) -> list[bigquery.Row]:
         job_config = bigquery.QueryJobConfig(query_parameters=parameters, maximum_bytes_billed=self._max_bytes_billed)
         try:
-            rows = self._client.query(sql, job_config=job_config).result()
+            return list(self._client.query(sql, job_config=job_config).result())
         except NotFound as exc:
             # The sink creates the table with the first exported entry, minutes after it is applied.
             raise SourceUnavailableError(
@@ -73,7 +101,6 @@ class BigQueryAuditEventSource:
             ) from exc
         except GoogleAPICallError as exc:
             raise SourceUnavailableError(f"BigQuery query on {self._table} failed: {exc.message}") from exc
-        return [_to_event(row) for row in rows]
 
 
 def _to_event(row: bigquery.Row) -> ChangeEvent:

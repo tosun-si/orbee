@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     audit_dataset: str = "orbee_audit"
     """Dataset the org-setup log sink writes the Admin Activity audit logs to."""
 
+    parent: str | None = None
+    """Organization or folder Orbee covers (`organizations/123`, `folders/456`, or the organization number).
+
+    Needed by `orbee coverage`, and by `orbee failures` without --project.
+    """
+
     max_bytes_billed: int = 5 * 1024**3
     """Upper bound on the bytes a single BigQuery query may scan: a query above it fails instead of costing."""
 

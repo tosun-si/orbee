@@ -13,19 +13,34 @@ from typer.testing import CliRunner
 
 from orbee import cli, service
 from orbee.wiring import Services, utc_now
-from tests.conftest import FakeAuditEventSource, FakeFailureSource, make_event, make_failure
+from tests.conftest import (
+    FakeAuditEventSource,
+    FakeFailureSource,
+    FakeProjectDirectory,
+    make_event,
+    make_failure,
+    make_run_failure,
+)
+
+PARENT = "organizations/841227719439"
 
 
 def _fake_services(
-    source: FakeAuditEventSource | None = None, failure_source: FakeFailureSource | None = None
+    source: FakeAuditEventSource | None = None,
+    failure_source: FakeFailureSource | None = None,
+    directory: FakeProjectDirectory | None = None,
 ) -> Services:
     audit, failures = source or FakeAuditEventSource(), failure_source or FakeFailureSource()
+    parent = PARENT if directory else None
     return Services(
         list_changes=lambda since, projects, limit: service.list_changes(
             since, projects, limit, source=audit, clock=utc_now
         ),
         list_failures=lambda since, projects, limit: service.list_failures(
-            since, projects, limit, source=failures, clock=utc_now
+            since, projects, limit, source=failures, clock=utc_now, directory=directory, parent=parent
+        ),
+        coverage=lambda since: service.coverage(
+            PARENT, since, directory=directory or FakeProjectDirectory(), audit=audit, logs=failures, clock=utc_now
         ),
     )
 
@@ -150,13 +165,80 @@ class TestFailuresCommand:
         assert result.exit_code == 1
         assert "no access to the logs of solis-dev" in result.output
 
-    def test_given_no_project_when_running_then_rejects_the_command(self) -> None:
+    def test_given_no_project_and_no_parent_when_running_then_asks_for_one(self, monkeypatch) -> None:
+        # given
+        monkeypatch.setattr(cli, "services", _fake_services)
+
         # when
         result = CliRunner().invoke(cli.app, ["failures"])
 
         # then
-        assert result.exit_code == 2
-        assert "--project" in click.unstyle(result.output)  # CI forces colors: codes split the option name
+        assert result.exit_code == 1
+        assert "ORBEE_PARENT" in click.unstyle(result.output)
+
+    def test_given_no_project_and_a_parent_when_running_then_reads_every_listed_project(self, monkeypatch) -> None:
+        # given
+        failure_source = FakeFailureSource([make_run_failure(5, "gb-api-prd", now=datetime.now(UTC))])
+        directory = FakeProjectDirectory(["gb-api-dev", "gb-api-prd"])
+        monkeypatch.setattr(
+            cli, "services", partial(_fake_services, failure_source=failure_source, directory=directory)
+        )
+
+        # when
+        result = CliRunner().invoke(cli.app, ["failures", "-o", "json"])
+
+        # then
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert (payload["discovered_under"], payload["projects"]) == (PARENT, ["gb-api-dev", "gb-api-prd"])
+        assert [failure["subject"] for failure in payload["failures"]] == ["HTTP 503"]
+
+
+class TestCoverageCommand:
+    def test_given_project_with_unreadable_logs_when_running_then_shows_the_blind_spot_and_exits_3(
+        self, monkeypatch
+    ) -> None:
+        # given
+        directory = FakeProjectDirectory(["gb-api-dev", "gb-api-prd"])
+        failure_source = FakeFailureSource(unreachable=frozenset({"gb-api-prd"}))
+        monkeypatch.setattr(
+            cli, "services", partial(_fake_services, failure_source=failure_source, directory=directory)
+        )
+
+        # when
+        result = CliRunner().invoke(cli.app, ["coverage"], env={"COLUMNS": "200"})
+
+        # then
+        assert result.exit_code == cli.PARTIAL_EXIT_CODE
+        assert "no access to the logs of gb-api-prd" in result.output
+
+    def test_given_full_coverage_when_running_with_json_then_exits_0(self, monkeypatch) -> None:
+        # given
+        directory = FakeProjectDirectory(["gb-api-dev"])
+        monkeypatch.setattr(cli, "services", partial(_fake_services, directory=directory))
+
+        # when
+        result = CliRunner().invoke(cli.app, ["coverage", "-o", "json"])
+
+        # then
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert (payload["parent"], payload["blind_spots"]) == (PARENT, 0)
+        assert payload["projects"][0]["logs_readable"] is True
+
+    def test_given_unreadable_audit_logs_when_running_then_shows_unknown_and_exits_3(self, monkeypatch) -> None:
+        # given
+        source = FakeAuditEventSource(unavailable=True)
+        directory = FakeProjectDirectory(["gb-api-dev"])
+        monkeypatch.setattr(cli, "services", partial(_fake_services, source=source, directory=directory))
+
+        # when
+        result = CliRunner().invoke(cli.app, ["coverage"], env={"COLUMNS": "200"})
+
+        # then
+        assert result.exit_code == cli.PARTIAL_EXIT_CODE
+        assert "Audit logs unreadable" in result.output
+        assert "unknown" in result.output
 
 
 class TestLazyWiring:

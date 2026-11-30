@@ -13,7 +13,10 @@ from functools import cache
 
 from orbee import service
 from orbee.core.changes import ChangesReport
+from orbee.core.coverage import CoverageReport
+from orbee.core.errors import ConfigurationError
 from orbee.core.failures import FailuresReport
+from orbee.core.scope import parse_parent
 from orbee.settings import Settings
 
 
@@ -25,6 +28,7 @@ def utc_now() -> datetime:
 class Services:
     list_changes: Callable[[datetime, Iterable[str], int], ChangesReport]
     list_failures: Callable[[datetime, Iterable[str], int], FailuresReport]
+    coverage: Callable[[datetime], CoverageReport]
 
 
 def gcp_services(settings: Settings) -> Services:
@@ -42,18 +46,59 @@ def gcp_services(settings: Settings) -> Services:
         )
 
     @cache
+    def projects_client():
+        from google.cloud import resourcemanager_v3
+
+        return resourcemanager_v3.ProjectsClient()
+
+    @cache
     def failure_source():
         from google.cloud import logging as cloud_logging
 
-        from orbee.adapters.cloud_logging import CloudLoggingComposerFailureSource
+        from orbee.adapters.cloud_logging import CloudLoggingFailureSource
 
-        return CloudLoggingComposerFailureSource(cloud_logging.Client(project=settings.project))
+        def iam(project: str, permissions: list[str]) -> list[str]:
+            response = projects_client().test_iam_permissions(resource=f"projects/{project}", permissions=permissions)
+            return list(response.permissions)
+
+        return CloudLoggingFailureSource(cloud_logging.Client(project=settings.project), iam)
+
+    @cache
+    def project_directory():
+        from google.cloud import resourcemanager_v3
+
+        from orbee.adapters.resource_manager import ResourceManagerProjectDirectory
+
+        return ResourceManagerProjectDirectory(projects_client(), resourcemanager_v3.FoldersClient())
+
+    parent = parse_parent(settings.parent) if settings.parent else None
+
+    def required_parent() -> str:
+        if parent is None:
+            raise ConfigurationError(
+                "ORBEE_PARENT is not set: the organization or folder to cover (see .envrc.example)"
+            )
+        return parent
 
     return Services(
         list_changes=lambda since, projects, limit: service.list_changes(
             since, projects, limit, source=audit_event_source(), clock=utc_now
         ),
         list_failures=lambda since, projects, limit: service.list_failures(
-            since, projects, limit, source=failure_source(), clock=utc_now
+            since,
+            projects,
+            limit,
+            source=failure_source(),
+            clock=utc_now,
+            directory=project_directory() if parent else None,
+            parent=parent,
+        ),
+        coverage=lambda since: service.coverage(
+            required_parent(),
+            since,
+            directory=project_directory(),
+            audit=audit_event_source(),
+            logs=failure_source(),
+            clock=utc_now,
         ),
     )

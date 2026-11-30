@@ -11,6 +11,7 @@ from rich.table import Table
 
 from orbee import payloads
 from orbee.core.changes import ChangesReport
+from orbee.core.coverage import CoverageReport
 from orbee.core.failures import FailuresReport
 from orbee.core.scope import Scope
 
@@ -45,7 +46,10 @@ def changes_table(report: ChangesReport, console: Console) -> None:
 
 
 def failures_table(report: FailuresReport, console: Console) -> None:
-    _header(report.source, report.scope, report.collected_at, console)
+    projects = None
+    if report.discovered_under:
+        projects = f"every active project under {report.discovered_under} ({len(report.scope.projects)})"
+    _header(report.source, report.scope, report.collected_at, console, projects=projects)
     for item in report.unreachable:
         reason = f"{escape(item.project_id)}: {escape(item.reason)}"
         console.print(f"[red]Unreachable[/] {reason} [dim](failures unknown, not absent)[/]")
@@ -61,9 +65,7 @@ def failures_table(report: FailuresReport, console: Console) -> None:
         for group in report.groups:
             failure = group.latest
             task = failure.task
-            what = escape(
-                f"{failure.kind}: {task.dag_id}.{task.task_id}" if task else f"{failure.kind}: {failure.source_log}"
-            )
+            what = escape(f"{failure.kind}: {failure.subject}")
             if task and task.run:
                 what += f"\n[dim]{escape(task.run)}[/]"
             table.add_row(
@@ -82,6 +84,54 @@ def failures_table(report: FailuresReport, console: Console) -> None:
         )
 
 
+def coverage_table(report: CoverageReport, console: Console) -> None:
+    console.print(f"[bold]Parent[/]    {escape(report.parent)}")
+    for source in report.sources:
+        console.print(f"[bold]Source[/]    {escape(source)}")
+    console.print(f"[bold]Window[/]    {_fmt(report.scope.since)} → {_fmt(report.scope.until)} UTC (last change)")
+    console.print(f"[bold]Collected[/] {_fmt(report.collected_at)} UTC")
+    console.print()
+    if report.audit_error:
+        console.print(f"[red]Audit logs unreadable[/]: {escape(report.audit_error)} [dim](last changes unknown)[/]")
+        console.print()
+
+    if not report.projects:
+        console.print(f"No active project under {escape(report.parent)}, and no change recorded in the window.")
+        return
+
+    table = Table()
+    for column in ("Project", "Listed", "Last change (UTC)", "Logs"):
+        table.add_column(column, overflow="fold")
+    for project in report.projects:
+        name = escape(project.project_id)
+        if project.display_name and project.display_name != project.project_id:
+            name += f"\n[dim]{escape(project.display_name)}[/]"
+        table.add_row(
+            name,
+            "yes" if project.listed else "[yellow]no[/]",
+            _last_change(project.last_change, report.audit_error),
+            "readable" if project.logs_error is None else f"[red]{escape(project.logs_error)}[/]",
+        )
+    console.print(table)
+
+    unlisted = sum(not project.listed for project in report.projects)
+    unreadable = sum(project.logs_error is not None for project in report.projects)
+    console.print(
+        f"{len(report.projects)} projects: {unreadable} with unreadable logs, {unlisted} not listed under the parent."
+    )
+    if unlisted:
+        console.print(
+            "[yellow]Not listed[/]: seen in the audit logs but not under the parent, usually a folder "
+            "you cannot browse (roles/browser)."
+        )
+
+
+def _last_change(moment: datetime | None, audit_error: str | None) -> str:
+    if audit_error:
+        return "[red]unknown[/]"
+    return _fmt(moment) if moment else "[dim]none in window[/]"
+
+
 def changes_json(report: ChangesReport) -> str:
     return json.dumps(payloads.changes(report), indent=2)
 
@@ -90,8 +140,13 @@ def failures_json(report: FailuresReport) -> str:
     return json.dumps(payloads.failures(report), indent=2)
 
 
-def _header(source: str, scope: Scope, collected_at: datetime, console: Console) -> None:
-    projects = ", ".join(sorted(scope.projects)) if scope.projects else "every project the source covers"
+def coverage_json(report: CoverageReport) -> str:
+    return json.dumps(payloads.coverage(report), indent=2)
+
+
+def _header(source: str, scope: Scope, collected_at: datetime, console: Console, projects: str | None = None) -> None:
+    if projects is None:
+        projects = ", ".join(sorted(scope.projects)) if scope.projects else "every project the source covers"
     console.print(f"[bold]Source[/]    {escape(source)}")
     console.print(f"[bold]Scope[/]     {escape(projects)}")
     console.print(f"[bold]Window[/]    {_fmt(scope.since)} → {_fmt(scope.until)} UTC")

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
 from orbee.core.changes import ChangeEvent
-from orbee.core.failures import Failure
+from orbee.core.coverage import ProjectRef
+from orbee.core.failures import FailureRead
 from orbee.core.scope import Scope
 
 
@@ -22,18 +24,43 @@ class AuditEventSource(Protocol):
         """At most `limit` changes in the scope, most recent first. Raises SourceUnavailableError."""
         ...
 
+    def last_change_per_project(self, scope: Scope) -> dict[str, datetime]:
+        """Time of the latest change of every project with at least one in the window. Raises SourceUnavailableError."""
+        ...
+
 
 class FailureSource(Protocol):
-    """Reads the error entries workloads write to their logs, one project at a time. Read-only."""
+    """Reads the error entries workloads write to their logs. Read-only."""
 
     @property
     def description(self) -> str:
         """Where the failures come from, shown with every answer."""
         ...
 
-    def list_failures(self, project: str, since: datetime, until: datetime, limit: int) -> list[Failure]:
-        """At most `limit` error entries of `project` in [since, until), most recent first.
+    def read_failures(self, projects: Sequence[str], since: datetime, until: datetime, limit: int) -> FailureRead:
+        """Error entries of `projects` in [since, until), at most `limit` per project that is cut.
 
-        Raises SourceUnavailableError when the project's logs cannot be read.
+        A project that cannot be read is in `unreachable`, with the reason, never left out
+        silently. Raises SourceUnavailableError when the source itself cannot be reached.
+        """
+        ...
+
+    def unreadable(self, projects: Sequence[str]) -> dict[str, str]:
+        """The projects whose logs cannot be read, each with the reason. Empty when all can be read."""
+        ...
+
+
+class ProjectDirectory(Protocol):
+    """Lists the projects of an organization or folder. Read-only."""
+
+    @property
+    def description(self) -> str:
+        """Where the project list comes from, shown with every answer."""
+        ...
+
+    def list_projects(self, parent: str) -> list[ProjectRef]:
+        """Active projects under `parent` (`organizations/1`, `folders/2`), nested folders included.
+
+        Raises SourceUnavailableError when the parent cannot be browsed.
         """
         ...

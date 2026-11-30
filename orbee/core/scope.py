@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -25,3 +26,18 @@ class Scope:
             raise InvalidScopeError(f"since ({self.since.isoformat()}) must be before until ({self.until.isoformat()})")
         if any(not project.strip() for project in self.projects):
             raise InvalidScopeError("project IDs must not be blank")
+
+
+_PARENT = re.compile(r"^(organizations|folders)/\d+$")
+
+
+def parse_parent(value: str) -> str:
+    """`organizations/123`, `folders/456`, or a bare organization number → the resource name."""
+    value = value.strip()
+    if value.isdigit():
+        return f"organizations/{value}"
+    if not _PARENT.match(value):
+        raise InvalidScopeError(
+            f"{value!r}: expected organizations/<number>, folders/<number> or an organization number"
+        )
+    return value

@@ -5,9 +5,10 @@ from datetime import timedelta
 
 import pytest
 
+from orbee.core.coverage import ProjectRef, build_coverage
 from orbee.core.errors import InvalidChangeEventError, InvalidScopeError
 from orbee.core.evidence import log_entry_url
-from orbee.core.scope import Scope
+from orbee.core.scope import Scope, parse_parent
 from tests.conftest import NOW, make_event
 
 
@@ -56,3 +57,41 @@ class TestLogEntryUrl:
 
     def test_given_folder_change_when_linking_then_returns_none(self) -> None:
         assert log_entry_url(replace(make_event(5), container="folders/1")) is None
+
+
+class TestParseParent:
+    @pytest.mark.parametrize(
+        ("value", "expected"),
+        [
+            # --- Case 1: bare organization number ---
+            ("841227719439", "organizations/841227719439"),
+            # --- Case 2: organization resource name ---
+            ("organizations/841227719439", "organizations/841227719439"),
+            # --- Case 3: folder resource name ---
+            (" folders/123 ", "folders/123"),
+        ],
+    )
+    def test_given_parent_when_parsing_then_returns_resource_name(self, value: str, expected: str) -> None:
+        assert parse_parent(value) == expected
+
+    @pytest.mark.parametrize("value", ["groupbees.fr", "projects/solis-dev", "folders/", ""])
+    def test_given_invalid_parent_when_parsing_then_raises(self, value: str) -> None:
+        with pytest.raises(InvalidScopeError):
+            parse_parent(value)
+
+
+class TestBuildCoverage:
+    def test_given_listed_and_audit_only_projects_when_building_then_merges_them_sorted(self) -> None:
+        # when
+        projects = build_coverage(
+            [ProjectRef("b-prd", "B prod"), ProjectRef("a-dev", "A dev")],
+            {"a-dev": NOW, "z-hidden": NOW},
+            {"a-dev": None, "b-prd": "denied", "z-hidden": None},
+        )
+
+        # then
+        assert [(p.project_id, p.listed, p.blind_spot) for p in projects] == [
+            ("a-dev", True, False),
+            ("b-prd", True, True),
+            ("z-hidden", False, True),
+        ]

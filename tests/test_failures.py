@@ -5,8 +5,8 @@ from dataclasses import replace
 import pytest
 
 from orbee.core.errors import InvalidFailureError
-from orbee.core.failures import FailureKind, TaskRef, group_failures
-from tests.conftest import NOW, make_failure
+from orbee.core.failures import FailureKind, TaskRef, cloud_run_kind, group_failures
+from tests.conftest import NOW, make_failure, make_run_failure
 
 
 class TestFailureKind:
@@ -95,6 +95,69 @@ class TestGroupFailures:
     def test_given_same_task_in_two_projects_when_grouping_then_keeps_them_apart(self) -> None:
         # given
         failures = [make_failure(5, "solis-dev"), make_failure(5, "solis-prd")]
+
+        # when / then
+        assert len(group_failures(failures)) == 2
+
+
+class TestCloudRunKind:
+    @pytest.mark.parametrize(
+        ("source_log", "execution", "expected"),
+        [
+            # --- Case 1: request log, a 5xx answer ---
+            ("run.googleapis.com/requests", None, FailureKind.REQUEST),
+            # --- Case 2: platform log, container crash or memory limit ---
+            ("run.googleapis.com/varlog/system", None, FailureKind.CONTAINER),
+            # --- Case 3: application log on stderr ---
+            ("run.googleapis.com/stderr", None, FailureKind.APPLICATION),
+            # --- Case 4: any entry of a job execution ---
+            ("run.googleapis.com/stderr", "nightly-export-x7k2p", FailureKind.JOB_EXECUTION),
+        ],
+    )
+    def test_given_cloud_run_entry_when_classifying_then_returns_its_kind(
+        self, source_log: str, execution: str | None, expected: FailureKind
+    ) -> None:
+        assert cloud_run_kind(source_log, execution) is expected
+
+
+class TestGroupCloudRunFailures:
+    def test_given_5xx_of_one_service_when_grouping_then_groups_by_status(self) -> None:
+        # given
+        failures = [
+            make_run_failure(5, message="HTTP 503 GET /orders/1"),
+            make_run_failure(6, message="HTTP 503 GET /orders/2"),
+            make_run_failure(7, http_status=500, message="HTTP 500 POST /orders"),
+        ]
+
+        # when
+        groups = group_failures(failures)
+
+        # then
+        assert sorted((group.latest.subject, group.count) for group in groups) == [("HTTP 500", 1), ("HTTP 503", 2)]
+
+    def test_given_errors_of_one_job_execution_when_grouping_then_collapses_them(self) -> None:
+        # given
+        failures = [
+            make_run_failure(
+                minutes,
+                source_log="run.googleapis.com/stderr",
+                http_status=None,
+                execution="export-x7k2p",
+                workload="export",
+                message=f"KeyError: 'id' at row {minutes}",
+            )
+            for minutes in (5, 6, 7)
+        ]
+
+        # when
+        [group] = group_failures(failures)
+
+        # then
+        assert (group.latest.kind, group.latest.subject, group.count) == (FailureKind.JOB_EXECUTION, "export-x7k2p", 3)
+
+    def test_given_same_status_in_two_services_when_grouping_then_keeps_them_apart(self) -> None:
+        # given
+        failures = [make_run_failure(5, workload="api"), make_run_failure(5, workload="front")]
 
         # when / then
         assert len(group_failures(failures)) == 2

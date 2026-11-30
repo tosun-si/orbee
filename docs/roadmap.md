@@ -8,9 +8,12 @@ spots.
 
 - [x] `org-setup` Terraform module: aggregated sink of Admin Activity audit logs to BigQuery
 - [x] `orbee changes`: changes across projects, filtered by window and project, with evidence links
-- [ ] Coverage: which projects the sink covers, which ones are unreachable
+- [x] `orbee coverage`: projects under the parent, last change, readable logs; blind spots flagged
 - [x] `orbee failures`: Cloud Composer (Airflow) task, DAG import and component errors, read at the source
-- [ ] Workload errors: Cloud Run, then Dataflow jobs
+- [x] `orbee failures` on Cloud Run: 5xx requests, container failures, application errors, job executions
+- [x] Batched Cloud Logging reads (50 projects per call), noisy projects cut and reported, access checked with testIamPermissions
+- [ ] 5xx counts from Cloud Monitoring (request_count) rather than counted log entries, exact even when a service is noisy
+- [ ] Dataflow job failures
 - [x] MCP server (`orbee mcp`, stdio) exposing the same use cases to Claude Code, Gemini CLI and other MCP clients
 - [ ] Release to PyPI
 

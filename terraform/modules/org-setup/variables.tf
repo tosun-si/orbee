@@ -64,3 +64,14 @@ variable "labels" {
   type        = map(string)
   default     = { managed-by = "orbee" }
 }
+
+variable "parent_reader_roles" {
+  description = <<-EOT
+    Read-only roles granted to reader_members on the organization or folder, inherited by every
+    project below: roles/browser lists the projects (orbee coverage, failures without --project),
+    roles/logging.viewer reads the workload logs (orbee failures). The logs of every project become
+    readable by reader_members: set [] to grant them project by project instead.
+  EOT
+  type        = list(string)
+  default     = ["roles/browser", "roles/logging.viewer"]
+}

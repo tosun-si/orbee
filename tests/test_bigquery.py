@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from orbee.adapters.bigquery import build_changes_query
+from orbee.adapters.bigquery import build_changes_query, build_last_change_query
 from orbee.core.scope import Scope
 from tests.conftest import NOW
 
@@ -28,3 +28,16 @@ class TestBuildChangesQuery:
 
         # then
         assert "FROM `p.orbee_audit.cloudaudit_googleapis_com_activity`" in sql
+
+
+class TestBuildLastChangeQuery:
+    def test_given_window_when_building_then_groups_by_project_within_it(self) -> None:
+        # given
+        scope = Scope(since=NOW - timedelta(days=7), until=NOW)
+
+        # when
+        sql, parameters = build_last_change_query("p.orbee_audit.cloudaudit_googleapis_com_activity", scope)
+
+        # then
+        assert "GROUP BY project_id" in sql
+        assert {parameter.name: parameter.value for parameter in parameters} == {"since": scope.since, "until": NOW}

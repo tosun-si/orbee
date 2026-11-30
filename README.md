@@ -14,8 +14,8 @@ Orbee is **read-only**. It does not store your metrics or logs: it exports the a
 the inventory it needs to one BigQuery dataset, queries the sources for the details, and links
 every answer to its evidence in the Google Cloud console.
 
-> Status: pre-alpha. `orbee changes`, `orbee failures` (Cloud Composer) and the MCP server work end
-> to end; see [the roadmap](docs/roadmap.md).
+> Status: pre-alpha. `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer), `orbee coverage` and
+> the MCP server work end to end; see [the roadmap](docs/roadmap.md).
 
 ## How it works
 
@@ -43,9 +43,13 @@ module "orbee" {
 }
 ```
 
-Applying it needs `roles/logging.configWriter` on the organization (or folder) and the rights
-to create a dataset and grant roles in `project_id`. The sink creates its table with the first
-exported entry.
+Applying it needs `roles/logging.configWriter` and the right to grant roles on the organization
+(or folder), and the rights to create a dataset and grant roles in `project_id`. The sink creates
+its table with the first exported entry.
+
+The module also grants `reader_members` two read-only roles on the organization (or folder),
+inherited by every project: `roles/browser` to list the projects and `roles/logging.viewer` to
+read the workload logs. Set `parent_reader_roles = []` to grant them project by project instead.
 
 ```bash
 uv tool install git+https://github.com/tosun-si/orbee.git
@@ -53,41 +57,63 @@ gcloud auth application-default login
 
 export ORBEE_PROJECT=my-platform-tools      # terraform output project_id
 export ORBEE_AUDIT_DATASET=orbee_audit      # terraform output dataset_id
+export ORBEE_PARENT=organizations/123456789012  # terraform output parent
 
 orbee changes --since 24h
 orbee changes --since 7d -p solis-prd -p billing-prd
 orbee changes --since 2h -o json            # with a console link to each log entry
 ```
 
-### What failed: Cloud Composer (Airflow)
+### What failed: Cloud Run and Cloud Composer
 
 ```bash
-orbee failures -p solis-dev -p solis-prd --since 12h
-orbee failures -p solis-prd --since 24h -o json   # with a Logs Explorer link to each failure
+orbee failures --since 12h                        # every active project under ORBEE_PARENT
+orbee failures -p solis-dev -p solis-prd --since 24h
+orbee failures -p solis-prd -o json               # with a Logs Explorer link to each failure
 ```
 
 Failures are read at the source, in Cloud Logging, project by project: nothing is copied. Orbee
-keeps the `ERROR` entries of the Airflow worker, scheduler, triggerer and DAG processor, and
-groups them per task run (every attempt), per broken DAG or per recurring component error.
-Reading a project's logs needs `roles/logging.viewer` on it (granted on the folder or the
-organization, it covers every project below).
+keeps the `ERROR` entries of:
+
+- **Cloud Run services**: 5xx requests grouped per status, container failures (crash, memory
+  limit, startup probe) and application errors grouped per error line;
+- **Cloud Run jobs**: errors grouped per execution;
+- **Cloud Composer**: Airflow task errors grouped per task run (every attempt), broken DAGs and
+  scheduler or triggerer errors.
+
+Access is checked first (testIamPermissions), then projects are read in batches of 50 per Cloud
+Logging call: an 84-project organization answers in about 30 seconds over 7 days. When one
+noisy service fills `--limit`, its project keeps the most recent entries and is reported as
+truncated, and the others are read again without it.
 
 A project Orbee cannot read is listed as unreachable, its failures unknown, and the command
 exits with code `3`; when no project can be read, it fails with code `1`.
+
+### Coverage: where Orbee is blind
+
+```bash
+orbee coverage --since 7d
+```
+
+Lists every active project under `ORBEE_PARENT`, nested folders included, with the time of its
+last change in the window and whether its logs can be read. A project seen in the audit logs but
+not listed (a folder you cannot browse), or whose logs cannot be read, is a blind spot: the
+command exits with code `3`. A project without change in the window is quiet, not blind.
 
 Every answer states its source, its scope, the time window and when it was collected. A source
 Orbee cannot read is an error, never an empty answer.
 
 ## MCP server
 
-`orbee mcp` serves the same questions as read-only MCP tools over stdio: `list_changes` and
-`list_failures`. They return the same payloads as `-o json`, and the server instructions tell
+`orbee mcp` serves the same questions as read-only MCP tools over stdio: `list_changes`,
+`list_failures` and `coverage`. They return the same payloads as `-o json`, and the server instructions tell
 the agent to keep the answer contract: state source, scope, window and collection time, treat
 unreachable projects as unknown, and present a change near a failure as a hypothesis.
 
 ```bash
 # Claude Code
-claude mcp add orbee -e ORBEE_PROJECT=my-platform-tools -e ORBEE_AUDIT_DATASET=orbee_audit -- orbee mcp
+claude mcp add orbee -e ORBEE_PROJECT=my-platform-tools -e ORBEE_AUDIT_DATASET=orbee_audit \
+  -e ORBEE_PARENT=organizations/123456789012 -- orbee mcp
 ```
 
 ```json
@@ -97,7 +123,11 @@ claude mcp add orbee -e ORBEE_PROJECT=my-platform-tools -e ORBEE_AUDIT_DATASET=o
     "orbee": {
       "command": "orbee",
       "args": ["mcp"],
-      "env": { "ORBEE_PROJECT": "my-platform-tools", "ORBEE_AUDIT_DATASET": "orbee_audit" }
+      "env": {
+        "ORBEE_PROJECT": "my-platform-tools",
+        "ORBEE_AUDIT_DATASET": "orbee_audit",
+        "ORBEE_PARENT": "organizations/123456789012"
+      }
     }
   }
 }

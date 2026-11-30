@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from orbee.core.changes import ChangeEvent
+from orbee.core.coverage import ProjectRef
 from orbee.core.errors import SourceUnavailableError
-from orbee.core.failures import Failure, TaskRef
+from orbee.core.failures import (
+    CLOUD_RUN,
+    COMPOSER,
+    Failure,
+    FailureRead,
+    TaskRef,
+    UnreachableProject,
+    cloud_run_kind,
+    composer_kind,
+)
 from orbee.core.scope import Scope
 
 NOW = datetime(2026, 10, 24, 8, 0, tzinfo=UTC)
@@ -30,6 +41,28 @@ class FakeAuditEventSource:
         ]
         return sorted(matching, key=lambda event: event.timestamp, reverse=True)[:limit]
 
+    def last_change_per_project(self, scope: Scope) -> dict[str, datetime]:
+        if self._unavailable:
+            raise SourceUnavailableError("fake source is down")
+        latest: dict[str, datetime] = {}
+        for event in self._events:
+            if event.project_id and scope.since <= event.timestamp < scope.until:
+                latest[event.project_id] = max(latest.get(event.project_id, event.timestamp), event.timestamp)
+        return latest
+
+
+class FakeProjectDirectory:
+    description = "fake directory"
+
+    def __init__(self, projects: list[str] | None = None, unavailable: bool = False) -> None:
+        self._projects = projects or []
+        self._unavailable = unavailable
+
+    def list_projects(self, parent: str) -> list[ProjectRef]:
+        if self._unavailable:
+            raise SourceUnavailableError(f"cannot list the projects under {parent}")
+        return [ProjectRef(project_id=project, display_name=project.title()) for project in self._projects]
+
 
 def make_event(minutes_ago: int, project: str = "solis-dev", now: datetime = NOW) -> ChangeEvent:
     return ChangeEvent(
@@ -44,19 +77,39 @@ def make_event(minutes_ago: int, project: str = "solis-dev", now: datetime = NOW
 
 
 class FakeFailureSource:
+    """Reads every project in one call, like the batched adapter; cuts a project past `limit` entries."""
+
     description = "fake failure source"
 
     def __init__(self, failures: list[Failure] | None = None, unreachable: frozenset[str] = frozenset()) -> None:
         self._failures = failures or []
         self._unreachable = unreachable
-        self.calls: list[str] = []
+        self.calls: list[list[str]] = []
 
-    def list_failures(self, project: str, since: datetime, until: datetime, limit: int) -> list[Failure]:
-        self.calls.append(project)
-        if project in self._unreachable:
-            raise SourceUnavailableError(f"no access to the logs of {project}")
-        matching = [f for f in self._failures if f.project_id == project and since <= f.timestamp < until]
-        return sorted(matching, key=lambda failure: failure.timestamp, reverse=True)[:limit]
+    def unreadable(self, projects: Sequence[str]) -> dict[str, str]:
+        return {project: f"no access to the logs of {project}" for project in projects if project in self._unreachable}
+
+    def read_failures(self, projects: Sequence[str], since: datetime, until: datetime, limit: int) -> FailureRead:
+        self.calls.append(list(projects))
+        unreachable = self.unreadable(projects)
+        kept: list[Failure] = []
+        truncated: list[str] = []
+        for project in projects:
+            if project in unreachable:
+                continue
+            matching = sorted(
+                (f for f in self._failures if f.project_id == project and since <= f.timestamp < until),
+                key=lambda failure: failure.timestamp,
+                reverse=True,
+            )
+            if len(matching) > limit:
+                truncated.append(project)
+            kept += matching[:limit]
+        return FailureRead(
+            failures=tuple(kept),
+            unreachable=tuple(UnreachableProject(project, reason) for project, reason in sorted(unreachable.items())),
+            truncated_projects=tuple(truncated),
+        )
 
 
 DEFAULT_TASK = TaskRef(dag_id="sales_daily", task_id="load_orders", run="scheduled__2026-10-24", try_number=1)
@@ -74,11 +127,38 @@ def make_failure(
     return Failure(
         timestamp=now - timedelta(minutes=minutes_ago),
         project_id=project,
-        service="composer",
+        service=COMPOSER,
         workload="composer-dev",
         location="europe-west1",
         source_log=source_log,
+        kind=composer_kind(task, source_log, message),
         message=message,
         log_entry_id=f"failure-{project}-{minutes_ago}",
         task=task,
+    )
+
+
+def make_run_failure(
+    minutes_ago: int,
+    project: str = "solis-dev",
+    *,
+    source_log: str = "run.googleapis.com/requests",
+    http_status: int | None = 503,
+    execution: str | None = None,
+    workload: str = "api",
+    message: str = "HTTP 503 GET /orders",
+    now: datetime = NOW,
+) -> Failure:
+    return Failure(
+        timestamp=now - timedelta(minutes=minutes_ago),
+        project_id=project,
+        service=CLOUD_RUN,
+        workload=workload,
+        location="europe-west1",
+        source_log=source_log,
+        kind=cloud_run_kind(source_log, execution),
+        message=message,
+        log_entry_id=f"run-{project}-{minutes_ago}",
+        execution=execution,
+        http_status=http_status,
     )

@@ -73,3 +73,30 @@ resource "google_project_iam_member" "readers_job_user" {
   role    = "roles/bigquery.jobUser"
   member  = each.value
 }
+
+# Reading at the source: list the projects under the parent and read their logs, inherited by
+# every project below it.
+locals {
+  parent_reader_bindings = {
+    for pair in setproduct(var.reader_members, var.parent_reader_roles) : "${pair[1]} ${pair[0]}" => {
+      member = pair[0]
+      role   = pair[1]
+    }
+  }
+}
+
+resource "google_organization_iam_member" "readers" {
+  for_each = local.is_organization ? local.parent_reader_bindings : {}
+
+  org_id = var.parent_id
+  role   = each.value.role
+  member = each.value.member
+}
+
+resource "google_folder_iam_member" "readers" {
+  for_each = local.is_organization ? {} : local.parent_reader_bindings
+
+  folder = "folders/${var.parent_id}"
+  role   = each.value.role
+  member = each.value.member
+}

@@ -2,57 +2,99 @@ from __future__ import annotations
 
 from datetime import timedelta
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from google.api_core.exceptions import InternalServerError, NotFound, PermissionDenied
 
-from orbee.adapters.cloud_logging import (
-    COMPOSER_LOGS,
-    CloudLoggingComposerFailureSource,
-    build_composer_failures_filter,
-    to_failure,
-)
-from orbee.core.errors import SourceUnavailableError
-from orbee.core.failures import FailureKind, TaskRef
+from orbee.adapters.cloud_logging import COMPOSER_LOGS, CloudLoggingFailureSource, build_failures_filter, to_failure
+from orbee.core.failures import CLOUD_RUN, COMPOSER, FailureKind, TaskRef
 from tests.conftest import NOW
 
 
-def _entry(labels: dict[str, str] | None = None, payload: object = "Task failed with exception", log="airflow-worker"):
+def _entry(
+    resource_type: str,
+    resource_labels: dict[str, str],
+    log: str,
+    *,
+    labels: dict[str, str] | None = None,
+    payload: Any = None,
+    http_request: dict[str, Any] | None = None,
+    project: str = "solis-dev",
+    minutes_ago: int = 0,
+):
     return SimpleNamespace(
-        timestamp=NOW,
-        log_name=f"projects/solis-dev/logs/{log}",
+        timestamp=NOW - timedelta(minutes=minutes_ago),
+        log_name=f"projects/{project}/logs/{log}",
         insert_id="abc123",
         labels=labels,
         payload=payload,
-        resource=SimpleNamespace(
-            type="cloud_composer_environment",
-            labels={"project_id": "solis-dev", "environment_name": "composer-dev", "location": "europe-west1"},
-        ),
+        http_request=http_request,
+        resource=SimpleNamespace(type=resource_type, labels={"project_id": project, **resource_labels}),
     )
 
 
-class _FailingClient:
-    def __init__(self, error: Exception) -> None:
+def _composer_entry(**kwargs: Any):
+    log = kwargs.pop("log", "airflow-worker")
+    labels = {"environment_name": "composer-dev", "location": "europe-west1"}
+    return _entry("cloud_composer_environment", labels, log, **kwargs)
+
+
+def _run_entry(log: str, **kwargs: Any):
+    return _entry("cloud_run_revision", {"service_name": "api", "location": "europe-west1"}, log, **kwargs)
+
+
+class _Client:
+    """Returns, most recent first, the entries of the projects named in resource_names."""
+
+    def __init__(self, entries: list[Any] | None = None, error: Exception | None = None) -> None:
+        self._entries = entries or []
         self._error = error
+        self.calls: list[list[str]] = []
 
-    def list_entries(self, **_: object):
-        raise self._error
+    def list_entries(self, *, resource_names: list[str], max_results: int, **_: Any):
+        self.calls.append([name.removeprefix("projects/") for name in resource_names])
+        if self._error:
+            raise self._error
+        matching = [
+            entry for entry in self._entries if f"projects/{entry.resource.labels['project_id']}" in resource_names
+        ]
+        return iter(sorted(matching, key=lambda entry: entry.timestamp, reverse=True)[:max_results])
 
 
-class TestBuildComposerFailuresFilter:
-    def test_given_window_when_building_then_bounds_it_and_keeps_errors_of_airflow_logs_only(self) -> None:
+def _iam(denied: frozenset[str] = frozenset()):
+    return lambda project, permissions: [] if project in denied else permissions
+
+
+def _requests(project: str, count: int, start: int = 0) -> list[Any]:
+    request = {"requestMethod": "GET", "requestUrl": "https://x.run.app/", "status": 503}
+    return [
+        _run_entry("run.googleapis.com%2Frequests", http_request=request, project=project, minutes_ago=start + n)
+        for n in range(count)
+    ]
+
+
+class TestBuildFailuresFilter:
+    def test_given_window_when_building_then_bounds_it_and_keeps_errors_only(self) -> None:
         # when
-        query = build_composer_failures_filter(NOW - timedelta(hours=1), NOW)
+        query = build_failures_filter(NOW - timedelta(hours=1), NOW)
 
         # then
-        assert 'resource.type="cloud_composer_environment"' in query
         assert "severity>=ERROR" in query
         assert 'timestamp>="2026-10-24T07:00:00+00:00"' in query
         assert 'timestamp<"2026-10-24T08:00:00+00:00"' in query
+
+    def test_given_window_when_building_then_reads_cloud_run_and_airflow_logs_of_composer(self) -> None:
+        # when
+        query = build_failures_filter(NOW - timedelta(hours=1), NOW)
+
+        # then
+        assert 'resource.type="cloud_run_revision"' in query
+        assert 'resource.type="cloud_run_job"' in query
         assert all(f'log_id("{log}")' in query for log in COMPOSER_LOGS)
 
 
-class TestToFailure:
+class TestToComposerFailure:
     def test_given_task_log_entry_when_mapping_then_reads_dag_task_run_and_try_from_labels(self) -> None:
         # given
         labels = {
@@ -63,29 +105,116 @@ class TestToFailure:
         }
 
         # when
-        failure = to_failure("solis-dev", _entry(labels))
+        failure = to_failure(_composer_entry(labels=labels, payload="Task failed with exception"))
 
         # then
         assert failure.task == TaskRef("sales_daily", "load_orders", "2026-10-24T00:00:00+00:00", 2)
-        assert (failure.workload, failure.location, failure.source_log) == (
-            "composer-dev",
-            "europe-west1",
-            "airflow-worker",
-        )
+        assert (failure.service, failure.workload, failure.kind) == (COMPOSER, "composer-dev", FailureKind.TASK)
 
     def test_given_scheduler_entry_with_json_payload_when_mapping_then_reads_its_message(self) -> None:
         # when
-        failure = to_failure("solis-dev", _entry(None, {"message": "Broken DAG: sales.py"}, log="airflow-scheduler"))
+        failure = to_failure(_composer_entry(log="airflow-scheduler", payload={"message": "Broken DAG: sales.py"}))
 
         # then
         assert (failure.kind, failure.message) == (FailureKind.DAG_IMPORT, "Broken DAG: sales.py")
 
 
-class TestCloudLoggingComposerFailureSource:
+class TestToCloudRunFailure:
+    def test_given_5xx_request_log_when_mapping_then_reads_status_and_path_without_query_string(self) -> None:
+        # given
+        request = {
+            "requestMethod": "GET",
+            "requestUrl": "https://api-x.a.run.app/orders/12?token=secret",
+            "status": 503,
+        }
+
+        # when
+        failure = to_failure(_run_entry("run.googleapis.com%2Frequests", http_request=request))
+
+        # then
+        assert (failure.service, failure.workload, failure.kind) == (CLOUD_RUN, "api", FailureKind.REQUEST)
+        assert (failure.http_status, failure.source_log) == (503, "run.googleapis.com/requests")
+        assert failure.headline == "HTTP 503 GET /orders/12"
+        assert "secret" not in failure.message
+
+    def test_given_system_log_when_mapping_then_reads_a_container_failure(self) -> None:
+        # given
+        message = "Memory limit of 512 MiB exceeded with 530 MiB used."
+
+        # when
+        failure = to_failure(_run_entry("run.googleapis.com%2Fvarlog%2Fsystem", payload=message))
+
+        # then
+        assert (failure.kind, failure.message, failure.http_status) == (FailureKind.CONTAINER, message, None)
+
+    def test_given_job_entry_when_mapping_then_reads_job_and_execution(self) -> None:
+        # given
+        entry = _entry(
+            "cloud_run_job",
+            {"job_name": "export", "location": "europe-west1"},
+            "run.googleapis.com%2Fstderr",
+            labels={"run.googleapis.com/execution_name": "export-x7k2p", "run.googleapis.com/task_index": "0"},
+            payload={"message": "KeyError: 'id'", "severity": "ERROR"},
+        )
+
+        # when
+        failure = to_failure(entry)
+
+        # then
+        assert (failure.workload, failure.execution, failure.kind) == (
+            "export",
+            "export-x7k2p",
+            FailureKind.JOB_EXECUTION,
+        )
+        assert failure.message == "KeyError: 'id'"
+
+
+class TestCloudLoggingFailureSource:
+    def test_given_projects_when_reading_then_reads_them_in_batches(self) -> None:
+        # given
+        client = _Client(_requests("a", 1) + _requests("b", 1) + _requests("c", 1))
+        source = CloudLoggingFailureSource(client, _iam(), batch_size=2)
+
+        # when
+        read = source.read_failures(["a", "b", "c"], NOW - timedelta(hours=1), NOW, limit=10)
+
+        # then
+        assert client.calls == [["a", "b"], ["c"]]
+        assert sorted(failure.project_id for failure in read.failures) == ["a", "b", "c"]
+        assert read.truncated_projects == ()
+
+    def test_given_noisy_project_when_reading_then_cuts_it_and_reads_the_others_again(self) -> None:
+        # given: "noisy" alone fills the limit; "quiet" has one older entry
+        client = _Client(_requests("noisy", 20) + _requests("quiet", 1, start=30))
+        source = CloudLoggingFailureSource(client, _iam())
+
+        # when
+        read = source.read_failures(["noisy", "quiet"], NOW - timedelta(hours=1), NOW, limit=5)
+
+        # then
+        assert read.truncated_projects == ("noisy",)
+        assert [failure.project_id for failure in read.failures].count("noisy") == 5
+        assert "quiet" in {failure.project_id for failure in read.failures}
+        assert client.calls == [["noisy", "quiet"], ["quiet"]]
+
+    def test_given_project_without_logs_permission_when_reading_then_reports_it_and_skips_it(self) -> None:
+        # given
+        client = _Client(_requests("open", 1))
+        source = CloudLoggingFailureSource(client, _iam(denied=frozenset({"closed"})))
+
+        # when
+        read = source.read_failures(["closed", "open"], NOW - timedelta(hours=1), NOW, limit=10)
+
+        # then
+        assert [(item.project_id, "roles/logging.viewer" in item.reason) for item in read.unreachable] == [
+            ("closed", True)
+        ]
+        assert client.calls == [["open"]]
+
     @pytest.mark.parametrize(
         ("error", "expected"),
         [
-            # --- Case 1: missing role ---
+            # --- Case 1: missing role on a project of the batch ---
             (PermissionDenied("denied"), "roles/logging.viewer"),
             # --- Case 2: unknown project ---
             (NotFound("missing"), "not found"),
@@ -93,10 +222,22 @@ class TestCloudLoggingComposerFailureSource:
             (InternalServerError("boom"), "failed"),
         ],
     )
-    def test_given_api_error_when_listing_then_raises_source_unavailable(self, error: Exception, expected: str) -> None:
+    def test_given_api_error_on_a_batch_when_reading_then_reports_its_projects_unreachable(
+        self, error: Exception, expected: str
+    ) -> None:
         # given
-        source = CloudLoggingComposerFailureSource(_FailingClient(error))
+        source = CloudLoggingFailureSource(_Client(error=error), _iam())
 
-        # when / then
-        with pytest.raises(SourceUnavailableError, match=expected):
-            source.list_failures("solis-dev", NOW - timedelta(hours=1), NOW, limit=10)
+        # when
+        read = source.read_failures(["a", "b"], NOW - timedelta(hours=1), NOW, limit=10)
+
+        # then
+        assert [item.project_id for item in read.unreachable] == ["a", "b"]
+        assert all(expected in item.reason for item in read.unreachable)
+
+    def test_given_projects_when_checking_access_then_returns_only_the_unreadable_ones(self) -> None:
+        # when
+        unreadable = CloudLoggingFailureSource(_Client(), _iam(denied=frozenset({"b"}))).unreadable(["a", "b"])
+
+        # then
+        assert list(unreadable) == ["b"]

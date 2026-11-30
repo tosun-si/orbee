@@ -82,19 +82,20 @@ def changes(
 @app.command()
 def failures(
     project: Annotated[
-        list[str], typer.Option("--project", "-p", help="Project ID to read (repeatable, at least one).")
-    ],
+        list[str] | None,
+        typer.Option("--project", "-p", help="Project ID (repeatable). Default: every project under ORBEE_PARENT."),
+    ] = None,
     since: Annotated[str, typer.Option(help="Look-back window: 30m, 24h, 7d.")] = "24h",
     limit: Annotated[int, typer.Option(min=1, max=10000, help="Maximum error entries read per project.")] = 500,
     output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
 ) -> None:
-    """What failed: Airflow task, DAG import and scheduler errors of Cloud Composer, read at the source.
+    """What failed: Cloud Run 5xx, container and application errors, job executions, Airflow (Composer) errors.
 
     Exits with 3 when a project could not be read: its failures are unknown, not absent.
     """
     window = parse_window(since)
     try:
-        report = services().list_failures(datetime.now(UTC) - window, project, limit)
+        report = services().list_failures(datetime.now(UTC) - window, project or (), limit)
     except OrbeeError as exc:
         _fail(exc)
 
@@ -109,6 +110,29 @@ def failures(
 def _fail(exc: OrbeeError) -> NoReturn:
     Console(stderr=True).print(f"[red]error:[/] {exc}")
     raise typer.Exit(code=1) from exc
+
+
+@app.command()
+def coverage(
+    since: Annotated[str, typer.Option(help="Window for the last change of each project: 30m, 24h, 7d.")] = "7d",
+    output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
+) -> None:
+    """Which projects under ORBEE_PARENT Orbee sees, and where it is blind (unlisted project, unreadable logs).
+
+    Exits with 3 when there is a blind spot.
+    """
+    window = parse_window(since)
+    try:
+        report = services().coverage(datetime.now(UTC) - window)
+    except OrbeeError as exc:
+        _fail(exc)
+
+    if output is Output.JSON:
+        typer.echo(render.coverage_json(report))
+    else:
+        render.coverage_table(report, Console())
+    if not report.complete:
+        raise typer.Exit(code=PARTIAL_EXIT_CODE)
 
 
 @app.command()

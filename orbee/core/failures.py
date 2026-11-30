@@ -1,4 +1,4 @@
-"""Workload failures, read from the workloads' own logs at the source. Cloud Composer (Airflow) first."""
+"""Workload failures, read from the workloads' own logs at the source: Cloud Run and Cloud Composer (Airflow)."""
 
 from __future__ import annotations
 
@@ -11,22 +11,35 @@ from operator import attrgetter
 from orbee.core.errors import InvalidFailureError
 from orbee.core.scope import Scope
 
+COMPOSER = "composer"
+CLOUD_RUN = "cloud_run"
+
 _DAG_PROCESSOR_LOG = "airflow-dag-processor-manager"
 _DAG_IMPORT_MARKERS = ("Broken DAG", "Failed to import")
+_CLOUD_RUN_REQUESTS_LOG = "run.googleapis.com/requests"
+_CLOUD_RUN_SYSTEM_LOG = "run.googleapis.com/varlog/system"
 
 
 class FailureKind(StrEnum):
     TASK = "task"
-    """A task attempt logged an error."""
+    """Airflow: a task attempt logged an error."""
     DAG_IMPORT = "dag_import"
-    """A DAG file could not be parsed: none of its runs are scheduled."""
+    """Airflow: a DAG file could not be parsed, none of its runs are scheduled."""
     COMPONENT = "component"
-    """The scheduler, triggerer or another component logged an error that names no task."""
+    """Airflow: the scheduler, triggerer or another component logged an error that names no task."""
+    REQUEST = "request"
+    """Cloud Run: a request answered with a 5xx status."""
+    CONTAINER = "container"
+    """Cloud Run: the platform reported the container failing (crash, memory limit, startup probe)."""
+    APPLICATION = "application"
+    """Cloud Run: the application logged an error."""
+    JOB_EXECUTION = "job_execution"
+    """Cloud Run: an error during a job execution."""
 
 
 @dataclass(frozen=True, slots=True)
 class TaskRef:
-    """The task attempt an entry belongs to. `run` is the run ID, or the logical date when the log has no run ID."""
+    """The Airflow task attempt an entry belongs to. `run` is the run ID, or the logical date without one."""
 
     dag_id: str
     task_id: str
@@ -38,8 +51,10 @@ class TaskRef:
 class Failure:
     """One error entry written by a workload.
 
-    `workload` is the Composer environment name, `source_log` the log it was written to
-    (`airflow-worker`, `airflow-scheduler`...). `task` is None for entries that name no task.
+    `service` is the product (`composer`, `cloud_run`), `workload` the environment, service or
+    job name, `source_log` the log it was written to (`airflow-worker`,
+    `run.googleapis.com/requests`...). `task` is set for Airflow task entries, `execution` for
+    Cloud Run job entries, `http_status` for Cloud Run request entries.
     """
 
     timestamp: datetime
@@ -48,9 +63,12 @@ class Failure:
     workload: str
     location: str
     source_log: str
+    kind: FailureKind
     message: str
     log_entry_id: str
     task: TaskRef | None = None
+    execution: str | None = None
+    http_status: int | None = None
 
     def __post_init__(self) -> None:
         if self.timestamp.tzinfo is None:
@@ -60,22 +78,43 @@ class Failure:
                 raise InvalidFailureError(f"{field_name} must not be empty")
 
     @property
-    def kind(self) -> FailureKind:
-        if self.task is not None:
-            return FailureKind.TASK
-        if self.source_log == _DAG_PROCESSOR_LOG or any(marker in self.message for marker in _DAG_IMPORT_MARKERS):
-            return FailureKind.DAG_IMPORT
-        return FailureKind.COMPONENT
-
-    @property
     def headline(self) -> str:
         """First non-blank line of the message: the error, without its traceback."""
         return next((line.strip() for line in self.message.splitlines() if line.strip()), "")
 
+    @property
+    def subject(self) -> str:
+        """What failed, in a few words: `dag.task`, a job execution, `HTTP 503`, or the log."""
+        if self.task is not None:
+            return f"{self.task.dag_id}.{self.task.task_id}"
+        if self.execution is not None:
+            return self.execution
+        if self.http_status is not None:
+            return f"HTTP {self.http_status}"
+        return self.source_log
+
+
+def composer_kind(task: TaskRef | None, source_log: str, message: str) -> FailureKind:
+    if task is not None:
+        return FailureKind.TASK
+    if source_log == _DAG_PROCESSOR_LOG or any(marker in message for marker in _DAG_IMPORT_MARKERS):
+        return FailureKind.DAG_IMPORT
+    return FailureKind.COMPONENT
+
+
+def cloud_run_kind(source_log: str, execution: str | None) -> FailureKind:
+    if execution is not None:
+        return FailureKind.JOB_EXECUTION
+    if source_log == _CLOUD_RUN_REQUESTS_LOG:
+        return FailureKind.REQUEST
+    if source_log == _CLOUD_RUN_SYSTEM_LOG:
+        return FailureKind.CONTAINER
+    return FailureKind.APPLICATION
+
 
 @dataclass(frozen=True, slots=True)
 class FailureGroup:
-    """The error entries of one failure: one task run, or one recurring component error."""
+    """The error entries of one failure: a task run, a job execution, a status, or a recurring error."""
 
     latest: Failure
     first_seen: datetime
@@ -95,8 +134,21 @@ class UnreachableProject:
 
 
 @dataclass(frozen=True, slots=True)
+class FailureRead:
+    """What a source returned for a set of projects: failures, projects it could not read, cut projects."""
+
+    failures: tuple[Failure, ...]
+    unreachable: tuple[UnreachableProject, ...] = ()
+    truncated_projects: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class FailuresReport:
-    """Failures plus what is needed to interpret them: source, scope, freshness, blind spots, completeness."""
+    """Failures plus what is needed to interpret them: source, scope, freshness, blind spots, completeness.
+
+    `discovered_under` is the organization or folder the projects were listed from, None when
+    they were named by the caller.
+    """
 
     source: str
     scope: Scope
@@ -104,6 +156,7 @@ class FailuresReport:
     groups: tuple[FailureGroup, ...]
     unreachable: tuple[UnreachableProject, ...]
     truncated_projects: tuple[str, ...]
+    discovered_under: str | None = None
 
     @property
     def complete(self) -> bool:
@@ -111,7 +164,7 @@ class FailuresReport:
 
 
 def group_failures(failures: Iterable[Failure]) -> tuple[FailureGroup, ...]:
-    """One group per task run (every attempt), or per component error headline; most recent first."""
+    """One group per task run, job execution, HTTP status or error headline; most recent first."""
     buckets: dict[tuple[str, ...], list[Failure]] = {}
     for failure in failures:
         buckets.setdefault(_group_key(failure), []).append(failure)
@@ -127,7 +180,9 @@ def group_failures(failures: Iterable[Failure]) -> tuple[FailureGroup, ...]:
 
 
 def _group_key(failure: Failure) -> tuple[str, ...]:
-    base = (failure.project_id, failure.service, failure.workload)
+    base = (failure.project_id, failure.service, failure.workload, failure.kind)
     if failure.task is not None:
-        return (*base, FailureKind.TASK, failure.task.dag_id, failure.task.task_id, failure.task.run or "")
-    return (*base, failure.kind, failure.source_log, failure.headline)
+        return (*base, failure.task.dag_id, failure.task.task_id, failure.task.run or "")
+    if failure.execution is not None or failure.http_status is not None:
+        return (*base, failure.subject)
+    return (*base, failure.source_log, failure.headline)

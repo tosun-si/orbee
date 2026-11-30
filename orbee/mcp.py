@@ -26,11 +26,12 @@ from orbee.wiring import Services, gcp_services, utc_now
 
 INSTRUCTIONS = """\
 Orbee answers questions about a Google Cloud organization across its projects: what changed
-(Admin Activity audit logs) and what failed (Cloud Composer / Airflow errors). It is read-only.
+(Admin Activity audit logs), what failed (Cloud Run services and jobs, Cloud Composer / Airflow)
+and which projects it can see (coverage). It is read-only.
 
 When you report an answer:
 - State its source, its projects, its window (since → until, UTC) and its collected_at.
-- Treat `unreachable` projects as unknown, never as healthy, and say so. `complete: false` or
+- Treat `unreachable` projects and coverage blind spots as unknown, never as healthy, and say so. `complete: false` or
   `truncated: true` means facts may be missing: say which, and narrow the window or the projects.
 - A change close in time to a failure is a lead to check, never a proven cause: call it a
   hypothesis and give the evidence_url of both.
@@ -64,18 +65,33 @@ def build_server(services: Callable[[], Services], clock: Callable[[], datetime]
 
     @server.tool(annotations=_READ_ONLY, structured_output=True)
     def list_failures(
-        projects: Annotated[list[str], Field(min_length=1, description="Project IDs to read, at least one.")],
+        projects: Annotated[
+            list[str] | None,
+            Field(description="Project IDs; empty means every active project under the configured organization."),
+        ] = None,
         since: Window = "24h",
         limit: Annotated[int, Field(ge=1, le=10000, description="Maximum error entries read per project.")] = 500,
     ) -> dict[str, Any]:
-        """What failed: Cloud Composer (Airflow) task, DAG import and scheduler errors.
+        """What failed: Cloud Run 5xx requests, container failures (crash, memory, startup), application
+        errors and job executions; Cloud Composer (Airflow) task, DAG import and scheduler errors.
 
-        Read at the source in Cloud Logging, project by project, and grouped per task run
-        (every attempt), per broken DAG or per recurring component error. A project whose logs
-        cannot be read is listed in `unreachable`: its failures are unknown, not absent.
+        Read at the source in Cloud Logging, project by project, and grouped per task run, job
+        execution, HTTP status or recurring error. A project whose logs cannot be read is listed
+        in `unreachable`: its failures are unknown, not absent.
         """
-        report = _answer(lambda: services().list_failures(_since(since, clock), projects, limit))
+        report = _answer(lambda: services().list_failures(_since(since, clock), projects or (), limit))
         return payloads.failures(report)
+
+    @server.tool(annotations=_READ_ONLY, structured_output=True)
+    def coverage(since: Window = "7d") -> dict[str, Any]:
+        """Which projects of the configured organization or folder Orbee sees, and where it is blind.
+
+        For every project: listed under the parent or only seen in the audit logs, time of its
+        last change in the window, logs readable or not with the reason. Call it before
+        concluding that nothing failed or changed across the organization.
+        """
+        report = _answer(lambda: services().coverage(_since(since, clock)))
+        return payloads.coverage(report)
 
     return server
 

@@ -6,7 +6,16 @@ import pytest
 
 from orbee import service
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
-from tests.conftest import NOW, FakeAuditEventSource, FakeFailureSource, make_event, make_failure
+from tests.conftest import (
+    NOW,
+    FakeAuditEventSource,
+    FakeFailureSource,
+    FakeProjectDirectory,
+    make_event,
+    make_failure,
+)
+
+PARENT = "organizations/841227719439"
 
 
 def _clock():
@@ -124,9 +133,46 @@ class TestListFailures:
         with pytest.raises(SourceUnavailableError, match="solis-prd"):
             service.list_failures(NOW - timedelta(hours=1), ["solis-dev", "solis-prd"], source=source, clock=_clock)
 
-    def test_given_no_project_when_listing_then_rejects_the_scope(self) -> None:
-        with pytest.raises(InvalidScopeError, match="at least one project"):
+    def test_given_no_project_and_no_parent_when_listing_then_rejects_the_scope(self) -> None:
+        with pytest.raises(InvalidScopeError, match="ORBEE_PARENT"):
             service.list_failures(NOW - timedelta(hours=1), [], source=FakeFailureSource(), clock=_clock)
+
+    def test_given_no_project_and_a_parent_when_listing_then_reads_every_listed_project(self) -> None:
+        # given
+        source = FakeFailureSource([make_failure(5, "solis-prd")])
+        directory = FakeProjectDirectory(["solis-dev", "solis-prd"])
+
+        # when
+        report = service.list_failures(
+            NOW - timedelta(hours=1), source=source, clock=_clock, directory=directory, parent=PARENT
+        )
+
+        # then
+        assert (report.scope.projects, report.discovered_under) == (frozenset({"solis-dev", "solis-prd"}), PARENT)
+        assert source.calls == [["solis-dev", "solis-prd"]]
+
+    def test_given_named_projects_and_a_parent_when_listing_then_reads_only_the_named_ones(self) -> None:
+        # given
+        source = FakeFailureSource()
+        directory = FakeProjectDirectory(["solis-dev", "solis-prd"])
+
+        # when
+        report = service.list_failures(
+            NOW - timedelta(hours=1), ["solis-dev"], source=source, clock=_clock, directory=directory, parent=PARENT
+        )
+
+        # then
+        assert (source.calls, report.discovered_under) == ([["solis-dev"]], None)
+
+    def test_given_parent_without_project_when_listing_then_rejects_the_scope(self) -> None:
+        with pytest.raises(InvalidScopeError, match="no active project"):
+            service.list_failures(
+                NOW - timedelta(hours=1),
+                source=FakeFailureSource(),
+                clock=_clock,
+                directory=FakeProjectDirectory([]),
+                parent=PARENT,
+            )
 
     def test_given_more_entries_than_limit_when_listing_then_marks_the_project_truncated(self) -> None:
         # given
@@ -163,3 +209,79 @@ class TestListFailures:
             service.list_failures(
                 NOW - timedelta(hours=1), ["solis-dev"], limit=0, source=FakeFailureSource(), clock=_clock
             )
+
+
+class TestCoverage:
+    def test_given_projects_when_covering_then_reports_last_change_and_logs_access_of_each(self) -> None:
+        # given
+        directory = FakeProjectDirectory(["solis-dev", "solis-prd"])
+        audit = FakeAuditEventSource([make_event(30, "solis-dev"), make_event(5, "solis-dev")])
+        logs = FakeFailureSource(unreachable=frozenset({"solis-prd"}))
+
+        # when
+        report = service.coverage(
+            PARENT, NOW - timedelta(days=7), directory=directory, audit=audit, logs=logs, clock=_clock
+        )
+
+        # then
+        dev, prd = report.projects
+        assert (dev.last_change, dev.logs_error) == (NOW - timedelta(minutes=5), None)
+        assert (prd.last_change, prd.logs_error) == (None, "no access to the logs of solis-prd")
+        assert report.blind_spots == (prd,)
+
+    def test_given_change_in_an_unlisted_project_when_covering_then_reports_it_as_a_blind_spot(self) -> None:
+        # given
+        audit = FakeAuditEventSource([make_event(5, "hidden-prd")])
+
+        # when
+        report = service.coverage(
+            PARENT,
+            NOW - timedelta(days=7),
+            directory=FakeProjectDirectory(["solis-dev"]),
+            audit=audit,
+            logs=FakeFailureSource(),
+            clock=_clock,
+        )
+
+        # then
+        assert [(project.project_id, project.listed) for project in report.blind_spots] == [("hidden-prd", False)]
+
+    def test_given_quiet_project_when_covering_then_it_is_not_a_blind_spot(self) -> None:
+        # when
+        report = service.coverage(
+            PARENT,
+            NOW - timedelta(days=7),
+            directory=FakeProjectDirectory(["solis-dev"]),
+            audit=FakeAuditEventSource(),
+            logs=FakeFailureSource(),
+            clock=_clock,
+        )
+
+        # then
+        assert report.blind_spots == ()
+
+    def test_given_unavailable_directory_when_covering_then_raises(self) -> None:
+        with pytest.raises(SourceUnavailableError):
+            service.coverage(
+                PARENT,
+                NOW - timedelta(days=7),
+                directory=FakeProjectDirectory(unavailable=True),
+                audit=FakeAuditEventSource(),
+                logs=FakeFailureSource(),
+                clock=_clock,
+            )
+
+    def test_given_unavailable_audit_when_covering_then_reports_last_changes_as_unknown(self) -> None:
+        # when
+        report = service.coverage(
+            PARENT,
+            NOW - timedelta(days=7),
+            directory=FakeProjectDirectory(["solis-dev"]),
+            audit=FakeAuditEventSource(unavailable=True),
+            logs=FakeFailureSource(),
+            clock=_clock,
+        )
+
+        # then
+        assert (report.audit_error, report.complete) == ("fake source is down", False)
+        assert [project.project_id for project in report.projects] == ["solis-dev"]

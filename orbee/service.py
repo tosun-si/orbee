@@ -11,10 +11,11 @@ from datetime import datetime
 from operator import attrgetter
 
 from orbee.core.changes import ChangesReport
+from orbee.core.coverage import CoverageReport, build_coverage
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
-from orbee.core.failures import Failure, FailuresReport, UnreachableProject, group_failures
+from orbee.core.failures import FailuresReport, group_failures
 from orbee.core.scope import Scope
-from orbee.ports import AuditEventSource, FailureSource
+from orbee.ports import AuditEventSource, FailureSource, ProjectDirectory
 
 
 def list_changes(
@@ -43,47 +44,77 @@ def list_changes(
 
 def list_failures(
     since: datetime,
-    projects: Iterable[str],
+    projects: Iterable[str] = (),
     limit: int = 500,
     *,
     source: FailureSource,
     clock: Callable[[], datetime],
+    directory: ProjectDirectory | None = None,
+    parent: str | None = None,
 ) -> FailuresReport:
-    """What failed in the projects from `since` until now, grouped by task run or component error.
+    """What failed in the projects from `since` until now, grouped per task run, job execution or error.
 
-    Logs are read at the source, project by project: a project that cannot be read is reported
-    as unreachable, never as healthy, and the operation fails when none can be read. `limit`
-    bounds the error entries read per project.
+    Without `projects`, reads every active project under `parent`, listed by `directory`. Logs
+    are read at the source: a project that cannot be read is reported as unreachable, never as
+    healthy, and the operation fails when none can be read. `limit` bounds the error entries
+    kept for a project that has more: it is then reported as truncated.
     """
     if limit < 1:
         raise ValueError("limit must be at least 1")
+    named = frozenset(projects)
+    discovered_under = None
+    if not named:
+        if directory is None or parent is None:
+            raise InvalidScopeError("name at least one project, or set ORBEE_PARENT to read every project under it")
+        named = frozenset(ref.project_id for ref in directory.list_projects(parent))
+        if not named:
+            raise InvalidScopeError(f"no active project found under {parent}")
+        discovered_under = parent
     collected_at = clock()
-    scope = Scope(since=since, until=collected_at, projects=frozenset(projects))
-    if not scope.projects:
-        raise InvalidScopeError("failures are read at the source, project by project: name at least one project")
-
-    failures: list[Failure] = []
-    unreachable: list[UnreachableProject] = []
-    truncated: list[str] = []
-    for project in sorted(scope.projects):
-        try:
-            # One extra entry tells a complete answer from a cut one.
-            entries = source.list_failures(project, scope.since, scope.until, limit=limit + 1)
-        except SourceUnavailableError as exc:
-            unreachable.append(UnreachableProject(project_id=project, reason=str(exc)))
-            continue
-        if len(entries) > limit:
-            truncated.append(project)
-            entries = sorted(entries, key=attrgetter("timestamp"), reverse=True)[:limit]
-        failures.extend(entries)
-
-    if len(unreachable) == len(scope.projects):
-        raise SourceUnavailableError("; ".join(f"{item.project_id}: {item.reason}" for item in unreachable))
+    scope = Scope(since=since, until=collected_at, projects=named)
+    read = source.read_failures(sorted(scope.projects), scope.since, scope.until, limit)
+    if len(read.unreachable) == len(scope.projects):
+        raise SourceUnavailableError("; ".join(f"{item.project_id}: {item.reason}" for item in read.unreachable))
     return FailuresReport(
         source=source.description,
         scope=scope,
         collected_at=collected_at,
-        groups=group_failures(failures),
-        unreachable=tuple(unreachable),
-        truncated_projects=tuple(truncated),
+        groups=group_failures(read.failures),
+        unreachable=read.unreachable,
+        truncated_projects=read.truncated_projects,
+        discovered_under=discovered_under,
+    )
+
+
+def coverage(
+    parent: str,
+    since: datetime,
+    *,
+    directory: ProjectDirectory,
+    audit: AuditEventSource,
+    logs: FailureSource,
+    clock: Callable[[], datetime],
+) -> CoverageReport:
+    """Which projects under `parent` Orbee sees: listed or not, last change in the window, logs readable or not.
+
+    The directory must answer: without it there is no list to report on. An unreadable audit
+    source is reported in the answer (last changes unknown), and so is each project whose logs
+    cannot be read: coverage is the diagnostic, it shows the gaps instead of failing on them.
+    """
+    collected_at = clock()
+    listed = directory.list_projects(parent)
+    window = Scope(since=since, until=collected_at)
+    audit_error = None
+    try:
+        last_changes = audit.last_change_per_project(window)
+    except SourceUnavailableError as exc:
+        last_changes, audit_error = {}, str(exc)
+    logs_errors = logs.unreadable(sorted({ref.project_id for ref in listed} | last_changes.keys()))
+    return CoverageReport(
+        parent=parent,
+        sources=(directory.description, audit.description, logs.description),
+        scope=window,
+        collected_at=collected_at,
+        projects=build_coverage(listed, last_changes, logs_errors),
+        audit_error=audit_error,
     )
