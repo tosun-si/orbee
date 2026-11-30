@@ -20,6 +20,7 @@ def changes(report: ChangesReport) -> dict[str, Any]:
         "source": report.source,
         "projects": sorted(report.scope.projects),
         "discovered_under": report.discovered_under,
+        "filter": {"method": report.match.method, "resource": report.match.resource, "actor": report.match.actor},
         "since": report.scope.since.isoformat(),
         "until": report.scope.until.isoformat(),
         "collected_at": report.collected_at.isoformat(),

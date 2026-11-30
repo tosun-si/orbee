@@ -6,6 +6,7 @@ from datetime import timedelta
 import pytest
 
 from orbee import service
+from orbee.core.changes import ChangeFilter
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
 from tests.conftest import (
     NOW,
@@ -419,3 +420,18 @@ class TestListChangesProjectByProject:
                 directory=FakeProjectDirectory([]),
                 parent=PARENT,
             )
+
+
+class TestListChangesFiltered:
+    def test_given_a_filter_when_listing_then_returns_only_matching_changes_and_states_it(self) -> None:
+        # given
+        renamed = replace(make_event(10), method="UpdateProject")
+        source = FakeAuditEventSource([make_event(5), renamed])
+        match = ChangeFilter(method="updateproject")
+
+        # when
+        report = service.list_changes(NOW - timedelta(hours=1), source=source, clock=_clock, match=match)
+
+        # then
+        assert [change.method for change in report.changes] == ["UpdateProject"]
+        assert report.match == match

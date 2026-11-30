@@ -24,6 +24,9 @@ class TestBuildChangesQuery:
             "projects": ["a-dev", "b-prd"],
             "limit": 201,
             "not_changes": list(NOT_CHANGES),
+            "method": None,
+            "resource": None,
+            "actor": None,
         }
 
     def test_given_table_when_building_then_queries_it(self) -> None:

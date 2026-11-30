@@ -19,7 +19,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from orbee import payloads
-from orbee.core.changes import AuditSource
+from orbee.core.changes import AuditSource, ChangeFilter
 from orbee.core.errors import OrbeeError
 from orbee.core.window import parse_window
 from orbee.settings import load_settings
@@ -63,16 +63,31 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
             Field(description="Project IDs; empty means the configured organization or folder and its projects."),
         ] = None,
         limit: Annotated[int, Field(ge=1, le=5000, description="Maximum number of changes returned.")] = 200,
+        method: Annotated[
+            str | None,
+            Field(description="Only methods containing this text (any case): UpdateProject, SetIamPolicy..."),
+        ] = None,
+        resource: Annotated[
+            str | None, Field(description="Only resource names containing this text: a project, service, bucket...")
+        ] = None,
+        actor: Annotated[
+            str | None, Field(description="Only principals containing this text: alice@, a group...")
+        ] = None,
         source: Source = None,
     ) -> dict[str, Any]:
         """What changed on the platform: deployments, IAM and configuration changes, with who made them.
 
         Reads the Admin Activity audit logs across the organization or folder. Most recent first;
         `truncated` tells a cut answer, and a project listed in `unreachable` could not be read:
-        its changes are unknown, not absent.
+        its changes are unknown, not absent. To answer "who changed X", narrow with method, resource
+        or actor and widen the window (up to 400d): the filter applies before the limit. Over more
+        than a few days, also name the projects: Cloud Logging scans every entry of the window of
+        each project it reads (minutes for a whole organization, seconds for one project).
         """
         report = _answer(
-            lambda: services(audit_source=source).list_changes(_since(since, clock), projects or (), limit)
+            lambda: services(audit_source=source).list_changes(
+                _since(since, clock), projects or (), limit, ChangeFilter(method=method, resource=resource, actor=actor)
+            )
         )
         return payloads.changes(report)
 

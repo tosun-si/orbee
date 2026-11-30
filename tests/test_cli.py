@@ -37,8 +37,8 @@ def _fake_services(
     audit, failures = source or FakeAuditEventSource(), failure_source or FakeFailureSource()
     parent = PARENT if directory else None
     return Services(
-        list_changes=lambda since, projects, limit: service.list_changes(
-            since, projects, limit, source=audit, clock=utc_now, logs=failures
+        list_changes=lambda since, projects, limit, match: service.list_changes(
+            since, projects, limit, source=audit, clock=utc_now, logs=failures, match=match
         ),
         list_failures=lambda since, projects, limit: service.list_failures(
             since, projects, limit, source=failures, clock=utc_now, directory=directory, parent=parent
@@ -118,6 +118,21 @@ class TestChangesCommand:
         # then
         assert result.exit_code == 0, result.output
         assert requested == [expected]
+
+    def test_given_filters_when_running_then_shows_only_matching_changes_and_the_filter(self, monkeypatch) -> None:
+        # given
+        now = datetime.now(UTC)
+        source = FakeAuditEventSource([make_event(5, now=now), make_event(6, "solis-prd", now=now)])
+        monkeypatch.setattr(cli, "services", partial(_fake_services, source))
+
+        # when
+        result = CliRunner().invoke(cli.app, ["changes", "--resource", "solis-prd", "--actor", "ALICE", "-o", "json"])
+
+        # then
+        assert result.exit_code == 0, result.output
+        payload = json.loads(result.output)
+        assert [change["project_id"] for change in payload["changes"]] == ["solis-prd"]
+        assert payload["filter"] == {"method": None, "resource": "solis-prd", "actor": "ALICE"}
 
     def test_given_an_unreadable_project_when_running_then_reports_it_and_exits_3(self, monkeypatch) -> None:
         # given

@@ -24,6 +24,10 @@ def changes_table(report: ChangesReport, console: Console) -> None:
     if report.discovered_under:
         projects = f"{report.discovered_under} and every active project under it ({len(report.scope.projects)})"
     _header(report.source, report.scope, report.collected_at, console, projects=projects)
+    if not report.match.is_empty:
+        narrowed = {"method": report.match.method, "resource": report.match.resource, "actor": report.match.actor}
+        shown = ", ".join(f"{name} contains {value!r}" for name, value in narrowed.items() if value is not None)
+        console.print(f"[bold]Filter[/]    {escape(shown)}")
     _unreachable(report.unreachable, "changes", console)
 
     if not report.changes:

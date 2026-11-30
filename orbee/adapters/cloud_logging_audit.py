@@ -19,7 +19,7 @@ from google.cloud.audit.audit_log_pb2 import AuditLog
 from google.protobuf.any_pb2 import Any as AnyProto
 
 from orbee.adapters._errors import reason
-from orbee.core.changes import NOT_CHANGES, ChangeEvent
+from orbee.core.changes import NO_FILTER, NOT_CHANGES, ChangeEvent, ChangeFilter
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
 from orbee.core.scope import Scope
 
@@ -27,15 +27,34 @@ ACTIVITY_LOG = "cloudaudit.googleapis.com/activity"
 _MAX_PAGE_SIZE = 1000
 
 
-def build_activity_filter(since: datetime, until: datetime) -> str:
+_FILTER_FIELDS = {
+    "method": "protoPayload.methodName",
+    "resource": "protoPayload.resourceName",
+    "actor": "protoPayload.authenticationInfo.principalEmail",
+}
+
+
+def build_activity_filter(since: datetime, until: datetime, match: ChangeFilter = NO_FILTER) -> str:
+    """Logging query; `:` is the case-insensitive substring match of the Logging query language."""
+    narrowed = [
+        f"{field}:{_quote(value)}"
+        for name, field in _FILTER_FIELDS.items()
+        if (value := getattr(match, name)) is not None
+    ]
     return "\n".join(
         [
             f'log_id("{ACTIVITY_LOG}")',
             f'timestamp>="{_rfc3339(since)}"',
             f'timestamp<"{_rfc3339(until)}"',
             *(f'NOT protoPayload.methodName="{method}"' for method in NOT_CHANGES),
+            *narrowed,
         ]
     )
+
+
+def _quote(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
 
 
 class CloudLoggingAuditEventSource:
@@ -50,13 +69,15 @@ class CloudLoggingAuditEventSource:
     def description(self) -> str:
         return f"Cloud Logging (Admin Activity audit logs, kept 400 days; without {', '.join(NOT_CHANGES)})"
 
-    def list_changes(self, scope: Scope, limit: int, parent: str | None = None) -> list[ChangeEvent]:
+    def list_changes(
+        self, scope: Scope, limit: int, parent: str | None = None, match: ChangeFilter = NO_FILTER
+    ) -> list[ChangeEvent]:
         if not scope.projects:
             raise InvalidScopeError("name at least one project, or set ORBEE_PARENT to read every project under it")
         names = [f"projects/{project}" for project in sorted(scope.projects)]
         if parent:
             names.append(parent)
-        query = build_activity_filter(scope.since, scope.until)
+        query = build_activity_filter(scope.since, scope.until, match)
         batches = [names[start : start + self._batch_size] for start in range(0, len(names), self._batch_size)]
         with ThreadPoolExecutor(max_workers=self._workers) as pool:
             entries = [entry for batch in pool.map(lambda b: self._read(b, query, limit), batches) for entry in batch]

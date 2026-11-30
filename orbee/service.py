@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable
 from datetime import datetime
 from operator import attrgetter
 
-from orbee.core.changes import ChangesReport
+from orbee.core.changes import NO_FILTER, ChangeFilter, ChangesReport
 from orbee.core.coverage import CoverageReport, build_coverage
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
 from orbee.core.failures import FailuresReport, UnreachableProject, group_failures
@@ -29,6 +29,7 @@ def list_changes(
     directory: ProjectDirectory | None = None,
     parent: str | None = None,
     logs: FailureSource | None = None,
+    match: ChangeFilter = NO_FILTER,
 ) -> ChangesReport:
     """What changed on the platform from `since` until now, most recent first.
 
@@ -52,7 +53,7 @@ def list_changes(
     collected_at = clock()
     scope = Scope(since=since, until=collected_at, projects=named - unreachable.keys())
     # One extra row tells a complete answer from a cut one.
-    found = source.list_changes(scope, limit=limit + 1, parent=discovered_under)
+    found = source.list_changes(scope, limit=limit + 1, parent=discovered_under, match=match)
     events = sorted(found, key=attrgetter("timestamp"), reverse=True)
     return ChangesReport(
         source=source.description,
@@ -62,6 +63,7 @@ def list_changes(
         truncated=len(events) > limit,
         unreachable=tuple(UnreachableProject(project, why) for project, why in sorted(unreachable.items())),
         discovered_under=discovered_under,
+        match=match,
     )
 
 

@@ -10,7 +10,7 @@ from rich.console import Console
 
 from orbee import render
 from orbee.core import window
-from orbee.core.changes import AuditSource
+from orbee.core.changes import AuditSource, ChangeFilter
 from orbee.core.errors import InvalidWindowError, OrbeeError
 from orbee.settings import load_settings
 from orbee.wiring import Services, gcp_services
@@ -75,6 +75,13 @@ def changes(
         list[str] | None, typer.Option("--project", "-p", help="Only this project ID (repeatable).")
     ] = None,
     limit: Annotated[int, typer.Option(min=1, max=5000, help="Maximum number of changes shown.")] = 200,
+    method: Annotated[
+        str | None, typer.Option(help="Only methods containing this text, e.g. UpdateProject, SetIamPolicy.")
+    ] = None,
+    resource: Annotated[
+        str | None, typer.Option(help="Only resource names containing this text, e.g. a service or bucket name.")
+    ] = None,
+    actor: Annotated[str | None, typer.Option(help="Only principals containing this text, e.g. alice@.")] = None,
     source: Source = None,
     output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
 ) -> None:
@@ -85,7 +92,8 @@ def changes(
     """
     window = parse_window(since)
     try:
-        report = services(audit_source=source).list_changes(datetime.now(UTC) - window, project or (), limit)
+        match = ChangeFilter(method=method, resource=resource, actor=actor)
+        report = services(audit_source=source).list_changes(datetime.now(UTC) - window, project or (), limit, match)
     except OrbeeError as exc:
         _fail(exc)
 

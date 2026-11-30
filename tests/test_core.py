@@ -5,6 +5,7 @@ from datetime import timedelta
 
 import pytest
 
+from orbee.core.changes import ChangeFilter
 from orbee.core.coverage import ProjectRef, build_coverage
 from orbee.core.errors import InvalidChangeEventError, InvalidScopeError
 from orbee.core.evidence import log_entry_url
@@ -95,3 +96,20 @@ class TestBuildCoverage:
             ("b-prd", True, True),
             ("z-hidden", False, True),
         ]
+
+
+class TestChangeFilter:
+    def test_given_texts_in_any_case_when_matching_then_keeps_changes_containing_all_of_them(self) -> None:
+        change = make_event(5, "solis-dev")
+
+        assert ChangeFilter(method="updateservice", resource="SOLIS-DEV", actor="alice@").matches(change)
+        assert not ChangeFilter(method="UpdateService", actor="bob@").matches(change)
+
+    def test_given_no_actor_when_filtering_on_actor_then_does_not_match(self) -> None:
+        change = replace(make_event(5), actor=None)
+
+        assert not ChangeFilter(actor="alice").matches(change)
+
+    def test_given_a_blank_text_when_building_then_rejects_it(self) -> None:
+        with pytest.raises(InvalidScopeError, match="method"):
+            ChangeFilter(method="  ")

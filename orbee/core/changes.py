@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
-from orbee.core.errors import InvalidChangeEventError
+from orbee.core.errors import InvalidChangeEventError, InvalidScopeError
 from orbee.core.failures import UnreachableProject
 from orbee.core.scope import Scope
 
@@ -67,6 +67,41 @@ class ChangeEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class ChangeFilter:
+    """Narrows the changes to those whose method, resource name and actor contain these texts (any case).
+
+    `method="UpdateProject"`, `resource="gb-fac-solis"`, `actor="alice@"`: every field set must match.
+    """
+
+    method: str | None = None
+    resource: str | None = None
+    actor: str | None = None
+
+    def __post_init__(self) -> None:
+        for field_name in ("method", "resource", "actor"):
+            value = getattr(self, field_name)
+            if value is not None and not value.strip():
+                raise InvalidScopeError(f"the {field_name} filter must not be blank")
+
+    @property
+    def is_empty(self) -> bool:
+        return self.method is None and self.resource is None and self.actor is None
+
+    def matches(self, change: ChangeEvent) -> bool:
+        return all(
+            expected is None or expected.lower() in (value or "").lower()
+            for expected, value in (
+                (self.method, change.method),
+                (self.resource, change.resource_name),
+                (self.actor, change.actor),
+            )
+        )
+
+
+NO_FILTER = ChangeFilter()
+
+
+@dataclass(frozen=True, slots=True)
 class ChangesReport:
     """Changes plus what is needed to interpret them: source, scope, freshness, completeness.
 
@@ -82,6 +117,7 @@ class ChangesReport:
     truncated: bool
     unreachable: tuple[UnreachableProject, ...] = ()
     discovered_under: str | None = None
+    match: ChangeFilter = NO_FILTER
 
     @property
     def complete(self) -> bool:

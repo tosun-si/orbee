@@ -30,6 +30,8 @@ orbee doctor                                    # which permissions you miss, an
 orbee changes --since 24h
 orbee changes --since 7d -p solis-prd -p billing-prd
 orbee changes --since 2h -o json                # with a console link to each log entry
+orbee changes --since 200d -p solis-dev --method UpdateProject   # who renamed this project?
+orbee changes --since 7d --actor alice@ --resource billing       # any case, substring
 ```
 
 ### What changed: Admin Activity audit logs
@@ -49,6 +51,11 @@ organization they are most of the log.
 
 A project whose logs cannot be read is listed as unreachable, its changes unknown, and the
 command exits with code `3`.
+
+`--method`, `--resource` and `--actor` filter at the source, before `--limit`. Cloud Logging
+still scans every entry of the window in each project it reads: over months, name the projects
+(`-p`), or use the BigQuery source. On an organization with Apigee, 200 days take 8 minutes for
+every project and under a minute for one.
 
 #### Optional: the BigQuery audit source
 

@@ -10,6 +10,7 @@ from google.cloud.audit.audit_log_pb2 import AuditLog, AuthenticationInfo
 from google.protobuf.any_pb2 import Any as AnyProto
 
 from orbee.adapters.cloud_logging_audit import CloudLoggingAuditEventSource, build_activity_filter, to_change_event
+from orbee.core.changes import ChangeFilter
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
 from orbee.core.scope import Scope
 from tests.conftest import NOW
@@ -62,6 +63,20 @@ class TestBuildActivityFilter:
         query = build_activity_filter(WINDOW.since, WINDOW.until)
 
         assert 'NOT protoPayload.methodName="google.cloud.apigee.v1.RuntimeService.ReportInstanceStatus"' in query
+
+
+class TestBuildActivityFilterWithMatch:
+    def test_given_a_filter_when_building_then_narrows_each_field_set_at_the_source(self) -> None:
+        query = build_activity_filter(WINDOW.since, WINDOW.until, ChangeFilter(method="UpdateProject", actor="alice@"))
+
+        assert 'protoPayload.methodName:"UpdateProject"' in query
+        assert 'protoPayload.authenticationInfo.principalEmail:"alice@"' in query
+        assert "protoPayload.resourceName:" not in query
+
+    def test_given_quotes_in_a_filter_when_building_then_escapes_them(self) -> None:
+        query = build_activity_filter(WINDOW.since, WINDOW.until, ChangeFilter(resource='a"b'))
+
+        assert 'protoPayload.resourceName:"a\\"b"' in query
 
 
 class TestToChangeEvent:

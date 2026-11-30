@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
-from orbee.core.changes import ChangeEvent
+from orbee.core.changes import NO_FILTER, ChangeEvent, ChangeFilter
 from orbee.core.coverage import ProjectRef
 from orbee.core.failures import FailureRead
 from orbee.core.permissions import Target
@@ -21,8 +21,12 @@ class AuditEventSource(Protocol):
         """Where the events come from, shown with every answer (e.g. `BigQuery my-project.orbee_audit`)."""
         ...
 
-    def list_changes(self, scope: Scope, limit: int, parent: str | None = None) -> list[ChangeEvent]:
-        """At most `limit` changes in the scope, most recent first. Raises SourceUnavailableError.
+    def list_changes(
+        self, scope: Scope, limit: int, parent: str | None = None, match: ChangeFilter = NO_FILTER
+    ) -> list[ChangeEvent]:
+        """At most `limit` changes in the scope matching `match`, most recent first. Raises SourceUnavailableError.
+
+        The filter is applied at the source, before the limit: a narrow question reads far back.
 
         `parent` (`organizations/1`, `folders/2`) adds the changes made on the parent itself, such
         as an organization IAM binding; a source that covers the whole parent already has them.

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
-from orbee.core.changes import ChangeEvent
+from orbee.core.changes import NO_FILTER, ChangeEvent, ChangeFilter
 from orbee.core.coverage import ProjectRef
 from orbee.core.errors import SourceUnavailableError
 from orbee.core.failures import (
@@ -32,7 +32,9 @@ class FakeAuditEventSource:
         self._unavailable = unavailable
         self.read_scopes: list[Scope] = []
 
-    def list_changes(self, scope: Scope, limit: int, parent: str | None = None) -> list[ChangeEvent]:
+    def list_changes(
+        self, scope: Scope, limit: int, parent: str | None = None, match: ChangeFilter = NO_FILTER
+    ) -> list[ChangeEvent]:
         if self._unavailable:
             raise SourceUnavailableError("fake source is down")
         self.read_scopes.append(scope)
@@ -41,6 +43,7 @@ class FakeAuditEventSource:
             for event in self._events
             if scope.since <= event.timestamp < scope.until
             and (not scope.projects or event.project_id in scope.projects or event.container == parent)
+            and match.matches(event)
         ]
         return sorted(matching, key=lambda event: event.timestamp, reverse=True)[:limit]
 

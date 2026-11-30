@@ -12,7 +12,7 @@ from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound
 from google.cloud import bigquery
 
 from orbee.adapters._errors import reason
-from orbee.core.changes import ACTIVITY_TABLE, NOT_CHANGES, ChangeEvent
+from orbee.core.changes import ACTIVITY_TABLE, NO_FILTER, NOT_CHANGES, ChangeEvent, ChangeFilter
 from orbee.core.errors import SourceUnavailableError
 from orbee.core.scope import Scope
 
@@ -31,6 +31,11 @@ FROM `{table}`
 WHERE timestamp >= @since
   AND timestamp < @until
   AND protopayload_auditlog.methodName NOT IN UNNEST(@not_changes)
+  AND (@method IS NULL OR STRPOS(LOWER(protopayload_auditlog.methodName), LOWER(@method)) > 0)
+  AND (@resource IS NULL OR STRPOS(LOWER(protopayload_auditlog.resourceName), LOWER(@resource)) > 0)
+  AND (@actor IS NULL OR STRPOS(
+    LOWER(protopayload_auditlog.authenticationInfo.principalEmail), LOWER(@actor)
+  ) > 0)
   AND (ARRAY_LENGTH(@projects) = 0 OR REGEXP_EXTRACT(logName, r'^projects/([^/]+)/') IN UNNEST(@projects))
 ORDER BY timestamp DESC
 LIMIT @limit
@@ -59,13 +64,18 @@ def build_last_change_query(table: str, scope: Scope) -> tuple[str, list[QueryPa
     return _LAST_CHANGE_SQL.format(table=table), parameters
 
 
-def build_changes_query(table: str, scope: Scope, limit: int) -> tuple[str, list[QueryParameter]]:
+def build_changes_query(
+    table: str, scope: Scope, limit: int, match: ChangeFilter = NO_FILTER
+) -> tuple[str, list[QueryParameter]]:
     parameters: list[QueryParameter] = [
         bigquery.ScalarQueryParameter("since", "TIMESTAMP", scope.since),
         bigquery.ScalarQueryParameter("until", "TIMESTAMP", scope.until),
         bigquery.ArrayQueryParameter("projects", "STRING", sorted(scope.projects)),
         bigquery.ScalarQueryParameter("limit", "INT64", limit),
         bigquery.ArrayQueryParameter("not_changes", "STRING", list(NOT_CHANGES)),
+        bigquery.ScalarQueryParameter("method", "STRING", match.method),
+        bigquery.ScalarQueryParameter("resource", "STRING", match.resource),
+        bigquery.ScalarQueryParameter("actor", "STRING", match.actor),
     ]
     return _CHANGES_SQL.format(table=table), parameters
 
@@ -81,9 +91,11 @@ class BigQueryAuditEventSource:
     def description(self) -> str:
         return f"BigQuery {self._dataset} (Admin Activity audit logs; without {', '.join(NOT_CHANGES)})"
 
-    def list_changes(self, scope: Scope, limit: int, parent: str | None = None) -> list[ChangeEvent]:
+    def list_changes(
+        self, scope: Scope, limit: int, parent: str | None = None, match: ChangeFilter = NO_FILTER
+    ) -> list[ChangeEvent]:
         # The sink exports the parent's own entries with its projects': `parent` adds nothing.
-        return [_to_event(row) for row in self._query(*build_changes_query(self._table, scope, limit))]
+        return [_to_event(row) for row in self._query(*build_changes_query(self._table, scope, limit, match))]
 
     def last_change_per_project(self, scope: Scope) -> dict[str, datetime]:
         rows = self._query(*build_last_change_query(self._table, scope))
