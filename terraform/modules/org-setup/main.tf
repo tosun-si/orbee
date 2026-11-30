@@ -1,15 +1,22 @@
-# One aggregated log sink exports the Admin Activity audit logs of every project under the
-# parent (organization or folder) to a single BigQuery dataset: Orbee answers cross-project
-# questions with one query instead of one Cloud Logging call per project.
+# Orbee reads the audit and workload logs at the source, in Cloud Logging: the reader access below
+# is all it needs. With export_audit_logs, one aggregated log sink also exports the Admin Activity
+# audit logs of every project under the parent to a single BigQuery dataset (orbee --source
+# bigquery): longer retention than the 400 days of the _Required bucket, and SQL.
 
 locals {
   is_organization = var.parent_type == "organization"
   filter          = "logName:\"cloudaudit.googleapis.com%2Factivity\""
-  destination     = "bigquery.googleapis.com/projects/${var.project_id}/datasets/${google_bigquery_dataset.audit.dataset_id}"
-  writer_identity = local.is_organization ? google_logging_organization_sink.audit[0].writer_identity : google_logging_folder_sink.audit[0].writer_identity
+  export          = var.export_audit_logs ? 1 : 0
+  destination     = "bigquery.googleapis.com/projects/${var.project_id}/datasets/${var.dataset_id}"
+  writer_identity = one(concat(
+    google_logging_organization_sink.audit[*].writer_identity,
+    google_logging_folder_sink.audit[*].writer_identity,
+  ))
 }
 
 resource "google_bigquery_dataset" "audit" {
+  count = local.export
+
   project                         = var.project_id
   dataset_id                      = var.dataset_id
   location                        = var.location
@@ -19,7 +26,7 @@ resource "google_bigquery_dataset" "audit" {
 }
 
 resource "google_logging_organization_sink" "audit" {
-  count = local.is_organization ? 1 : 0
+  count = var.export_audit_logs && local.is_organization ? 1 : 0
 
   name             = var.sink_name
   org_id           = var.parent_id
@@ -31,10 +38,12 @@ resource "google_logging_organization_sink" "audit" {
   bigquery_options {
     use_partitioned_tables = true
   }
+
+  depends_on = [google_bigquery_dataset.audit]
 }
 
 resource "google_logging_folder_sink" "audit" {
-  count = local.is_organization ? 0 : 1
+  count = var.export_audit_logs && !local.is_organization ? 1 : 0
 
   name             = var.sink_name
   folder           = var.parent_id
@@ -46,11 +55,15 @@ resource "google_logging_folder_sink" "audit" {
   bigquery_options {
     use_partitioned_tables = true
   }
+
+  depends_on = [google_bigquery_dataset.audit]
 }
 
 resource "google_bigquery_dataset_iam_member" "sink_writer" {
+  count = local.export
+
   project    = var.project_id
-  dataset_id = google_bigquery_dataset.audit.dataset_id
+  dataset_id = google_bigquery_dataset.audit[0].dataset_id
   role       = "roles/bigquery.dataEditor"
   member     = local.writer_identity
 }
@@ -58,16 +71,16 @@ resource "google_bigquery_dataset_iam_member" "sink_writer" {
 # Who runs Orbee (people, or the service account of a scheduled brief): read the dataset and
 # run query jobs in its project. Nothing else: Orbee is read-only.
 resource "google_bigquery_dataset_iam_member" "readers" {
-  for_each = toset(var.reader_members)
+  for_each = var.export_audit_logs ? toset(var.reader_members) : toset([])
 
   project    = var.project_id
-  dataset_id = google_bigquery_dataset.audit.dataset_id
+  dataset_id = google_bigquery_dataset.audit[0].dataset_id
   role       = "roles/bigquery.dataViewer"
   member     = each.value
 }
 
 resource "google_project_iam_member" "readers_job_user" {
-  for_each = toset(var.reader_members)
+  for_each = var.export_audit_logs ? toset(var.reader_members) : toset([])
 
   project = var.project_id
   role    = "roles/bigquery.jobUser"

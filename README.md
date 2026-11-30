@@ -66,10 +66,11 @@ on, not before.
 module "orbee" {
   source = "git::https://github.com/tosun-si/orbee.git//terraform/modules/org-setup?ref=main"
 
-  project_id     = "my-platform-tools"
-  parent_type    = "organization"
-  parent_id      = "123456789012"
-  reader_members = ["group:platform-team@example.com"]
+  project_id        = "my-platform-tools"
+  parent_type       = "organization"
+  parent_id         = "123456789012"
+  reader_members    = ["group:platform-team@example.com"]
+  export_audit_logs = true
 }
 ```
 
@@ -79,7 +80,8 @@ roles on the organization (or folder), and the rights to create a dataset and gr
 `ORBEE_AUDIT_DATASET` to the `dataset_id` output when it is not `orbee_audit`.
 
 The module also grants `reader_members` the **Orbee Reader** custom role on the organization (or
-folder), which the default Cloud Logging source needs as well: see [Permissions](#permissions).
+folder). Without `export_audit_logs` (the default), that role is all it creates: the access the
+default Cloud Logging source needs, see [Permissions](#permissions).
 
 ### What failed: Cloud Run and Cloud Composer
 
@@ -152,7 +154,8 @@ every project's logs is the sensitive part: grant it on a folder, or project by 
 whole organization is too wide.
 
 Granting these roles is the one step that writes, done once by an administrator: `orbee doctor`
-prints the commands, and the `org-setup` module does it in Terraform.
+prints the commands, and the `org-setup` module does it in Terraform (`export_audit_logs` left
+off: the role and its bindings, nothing else).
 
 ## MCP server
 

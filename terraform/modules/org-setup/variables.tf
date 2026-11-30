@@ -1,6 +1,17 @@
 variable "project_id" {
-  description = "Project that hosts the Orbee dataset. BigQuery storage and queries are billed there."
+  description = "Project that hosts the Orbee dataset (export_audit_logs). BigQuery storage and queries are billed there."
   type        = string
+}
+
+variable "export_audit_logs" {
+  description = <<-EOT
+    Export the Admin Activity audit logs of the parent to BigQuery (orbee --source bigquery), for
+    a retention beyond the 400 days of Cloud Logging or SQL. Off: Orbee reads them in Cloud
+    Logging and the module only grants the reader access. The export holds the entries from its
+    creation on.
+  EOT
+  type        = bool
+  default     = false
 }
 
 variable "parent_type" {
