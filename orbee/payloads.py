@@ -19,10 +19,13 @@ def changes(report: ChangesReport) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "source": report.source,
         "projects": sorted(report.scope.projects),
+        "discovered_under": report.discovered_under,
         "since": report.scope.since.isoformat(),
         "until": report.scope.until.isoformat(),
         "collected_at": report.collected_at.isoformat(),
+        "complete": report.complete,
         "truncated": report.truncated,
+        "unreachable": [{"project_id": item.project_id, "reason": item.reason} for item in report.unreachable],
         "changes": [_change_json(change) for change in report.changes],
     }
     return payload

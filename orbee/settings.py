@@ -3,6 +3,7 @@ from __future__ import annotations
 from pydantic import ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from orbee.core.changes import AuditSource
 from orbee.core.errors import ConfigurationError
 
 
@@ -10,10 +11,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ORBEE_")
 
     project: str
-    """Project that hosts the Orbee dataset; BigQuery jobs run, and are billed, there."""
+    """Project Orbee's API calls are billed to; with the bigquery audit source, it hosts the dataset."""
+
+    audit_source: AuditSource = AuditSource.LOGGING
+    """Where `orbee changes` and `orbee coverage` read the audit logs; --source overrides it."""
 
     audit_dataset: str = "orbee_audit"
-    """Dataset the org-setup log sink writes the Admin Activity audit logs to."""
+    """Dataset the org-setup log sink writes the Admin Activity audit logs to (bigquery audit source)."""
 
     parent: str | None = None
     """Organization or folder Orbee covers (`organizations/123`, `folders/456`, or the organization number).

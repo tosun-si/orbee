@@ -19,6 +19,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from orbee import payloads
+from orbee.core.changes import AuditSource
 from orbee.core.errors import OrbeeError
 from orbee.core.window import parse_window
 from orbee.settings import load_settings
@@ -41,9 +42,16 @@ When you report an answer:
 _READ_ONLY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True)
 
 Window = Annotated[str, Field(description="Look-back window ending now: 30m, 24h or 7d.")]
+Source = Annotated[
+    AuditSource | None,
+    Field(
+        description="Where to read the audit logs: logging (Cloud Logging, 400 days, no setup) or bigquery "
+        "(the org-setup sink, history from its setup on). Empty means the configured default."
+    ),
+]
 
 
-def build_server(services: Callable[[], Services], clock: Callable[[], datetime]) -> MCPServer:
+def build_server(services: Callable[..., Services], clock: Callable[[], datetime]) -> MCPServer:
     """The Orbee MCP server over `services`: GCP adapters in production, fakes in tests."""
     server = MCPServer(name="orbee", title="Orbee", version=version("orbee"), instructions=INSTRUCTIONS)
 
@@ -51,16 +59,21 @@ def build_server(services: Callable[[], Services], clock: Callable[[], datetime]
     def list_changes(
         since: Window = "24h",
         projects: Annotated[
-            list[str] | None, Field(description="Project IDs; empty means every project the audit sink covers.")
+            list[str] | None,
+            Field(description="Project IDs; empty means the configured organization or folder and its projects."),
         ] = None,
         limit: Annotated[int, Field(ge=1, le=5000, description="Maximum number of changes returned.")] = 200,
+        source: Source = None,
     ) -> dict[str, Any]:
         """What changed on the platform: deployments, IAM and configuration changes, with who made them.
 
-        Reads the Admin Activity audit logs exported to BigQuery for the whole organization or
-        folder: one call covers every project. Most recent first; `truncated` tells a cut answer.
+        Reads the Admin Activity audit logs across the organization or folder. Most recent first;
+        `truncated` tells a cut answer, and a project listed in `unreachable` could not be read:
+        its changes are unknown, not absent.
         """
-        report = _answer(lambda: services().list_changes(_since(since, clock), projects or (), limit))
+        report = _answer(
+            lambda: services(audit_source=source).list_changes(_since(since, clock), projects or (), limit)
+        )
         return payloads.changes(report)
 
     @server.tool(annotations=_READ_ONLY, structured_output=True)
@@ -83,14 +96,14 @@ def build_server(services: Callable[[], Services], clock: Callable[[], datetime]
         return payloads.failures(report)
 
     @server.tool(annotations=_READ_ONLY, structured_output=True)
-    def coverage(since: Window = "7d") -> dict[str, Any]:
+    def coverage(since: Window = "7d", source: Source = None) -> dict[str, Any]:
         """Which projects of the configured organization or folder Orbee sees, and where it is blind.
 
         For every project: listed under the parent or only seen in the audit logs, time of its
         last change in the window, logs readable or not with the reason. Call it before
         concluding that nothing failed or changed across the organization.
         """
-        report = _answer(lambda: services().coverage(_since(since, clock)))
+        report = _answer(lambda: services(audit_source=source).coverage(_since(since, clock)))
         return payloads.coverage(report)
 
     @server.tool(annotations=_READ_ONLY, structured_output=True)
@@ -99,11 +112,12 @@ def build_server(services: Callable[[], Services], clock: Callable[[], datetime]
             list[str] | None,
             Field(description="Check these projects instead of the configured organization or folder."),
         ] = None,
+        source: Source = None,
     ) -> dict[str, Any]:
         """Which permissions the caller misses to read each source, and the commands an administrator
         runs to grant them. Call it when a tool reports a source as unreachable or unknown.
         """
-        report = _answer(lambda: services().doctor(projects or ()))
+        report = _answer(lambda: services(audit_source=source).doctor(projects or ()))
         return payloads.doctor(report)
 
     return server
@@ -111,7 +125,12 @@ def build_server(services: Callable[[], Services], clock: Callable[[], datetime]
 
 def serve() -> None:
     """Run the server over stdio with the GCP adapters. Settings are read on the first tool call."""
-    build_server(cache(lambda: gcp_services(load_settings())), utc_now).run("stdio")
+
+    @cache
+    def services(audit_source: AuditSource | None = None) -> Services:
+        return gcp_services(load_settings(), audit_source)
+
+    build_server(services, utc_now).run("stdio")
 
 
 def _answer[T](operation: Callable[[], T]) -> T:

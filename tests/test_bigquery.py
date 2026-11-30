@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 
 from orbee.adapters.bigquery import build_changes_query, build_last_change_query
+from orbee.core.changes import NOT_CHANGES
 from orbee.core.scope import Scope
 from tests.conftest import NOW
 
@@ -17,7 +18,13 @@ class TestBuildChangesQuery:
 
         # then
         values = {parameter.name: getattr(parameter, "values", None) or parameter.value for parameter in parameters}
-        assert values == {"since": scope.since, "until": NOW, "projects": ["a-dev", "b-prd"], "limit": 201}
+        assert values == {
+            "since": scope.since,
+            "until": NOW,
+            "projects": ["a-dev", "b-prd"],
+            "limit": 201,
+            "not_changes": list(NOT_CHANGES),
+        }
 
     def test_given_table_when_building_then_queries_it(self) -> None:
         # given
@@ -40,4 +47,5 @@ class TestBuildLastChangeQuery:
 
         # then
         assert "GROUP BY project_id" in sql
-        assert {parameter.name: parameter.value for parameter in parameters} == {"since": scope.since, "until": NOW}
+        values = {parameter.name: getattr(parameter, "values", None) or parameter.value for parameter in parameters}
+        assert values == {"since": scope.since, "until": NOW, "not_changes": list(NOT_CHANGES)}

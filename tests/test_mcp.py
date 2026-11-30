@@ -9,6 +9,7 @@ import pytest
 from mcp.client import Client
 from mcp.client.stdio import StdioServerParameters
 
+from orbee.core.changes import AuditSource
 from orbee.mcp import build_server
 from tests.conftest import FakeAuditEventSource, FakeFailureSource, make_event, make_failure
 from tests.test_cli import _fake_services
@@ -17,7 +18,7 @@ NOW = datetime.now(UTC)
 
 
 def _call(tool: str, arguments: dict[str, Any], **sources: Any):
-    server = build_server(lambda: _fake_services(**sources), lambda: NOW)
+    server = build_server(lambda **kwargs: _fake_services(**sources, **kwargs), lambda: NOW)
 
     async def call():
         async with Client(server) as client:
@@ -58,6 +59,27 @@ class TestListChangesTool:
         assert payload["since"] == (NOW - timedelta(hours=1)).isoformat()
         assert payload["collected_at"] is not None
         assert len(payload["changes"]) == 1
+
+    def test_given_a_source_when_calling_then_reads_the_audit_logs_there(self) -> None:
+        # given
+        requested = []
+
+        def services(audit_source=None):
+            requested.append(audit_source)
+            return _fake_services()
+
+        server = build_server(services, lambda: NOW)
+
+        async def call():
+            async with Client(server) as client:
+                return await client.call_tool("list_changes", {"source": "bigquery"})
+
+        # when
+        result = anyio.run(call)
+
+        # then
+        assert result.is_error is False
+        assert requested == [AuditSource.BIGQUERY]
 
     def test_given_invalid_window_when_calling_then_returns_a_tool_error(self) -> None:
         # when

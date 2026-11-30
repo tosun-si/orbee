@@ -53,7 +53,7 @@ REQUIREMENTS = {
         Target.PARENT,
         READER_PERMISSIONS,
         ("roles/browser", "roles/logging.viewer"),
-        ("coverage", "failures"),
+        ("changes", "coverage", "failures"),
         "list the projects under the parent and read their logs",
     ),
     Target.PROJECT: Requirement(

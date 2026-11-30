@@ -30,15 +30,17 @@ class FakeAuditEventSource:
     def __init__(self, events: list[ChangeEvent] | None = None, unavailable: bool = False) -> None:
         self._events = events or []
         self._unavailable = unavailable
+        self.read_scopes: list[Scope] = []
 
-    def list_changes(self, scope: Scope, limit: int) -> list[ChangeEvent]:
+    def list_changes(self, scope: Scope, limit: int, parent: str | None = None) -> list[ChangeEvent]:
         if self._unavailable:
             raise SourceUnavailableError("fake source is down")
+        self.read_scopes.append(scope)
         matching = [
             event
             for event in self._events
             if scope.since <= event.timestamp < scope.until
-            and (not scope.projects or event.project_id in scope.projects)
+            and (not scope.projects or event.project_id in scope.projects or event.container == parent)
         ]
         return sorted(matching, key=lambda event: event.timestamp, reverse=True)[:limit]
 

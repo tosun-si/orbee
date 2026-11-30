@@ -12,7 +12,7 @@ from rich.table import Table
 from orbee import payloads
 from orbee.core.changes import ChangesReport
 from orbee.core.coverage import CoverageReport
-from orbee.core.failures import FailuresReport
+from orbee.core.failures import FailuresReport, UnreachableProject
 from orbee.core.permissions import CheckStatus, DoctorReport, grant_commands
 from orbee.core.scope import Scope
 
@@ -20,7 +20,11 @@ _HEADLINE_WIDTH = 160
 
 
 def changes_table(report: ChangesReport, console: Console) -> None:
-    _header(report.source, report.scope, report.collected_at, console)
+    projects = None
+    if report.discovered_under:
+        projects = f"{report.discovered_under} and every active project under it ({len(report.scope.projects)})"
+    _header(report.source, report.scope, report.collected_at, console, projects=projects)
+    _unreachable(report.unreachable, "changes", console)
 
     if not report.changes:
         console.print("No change recorded by the source in this window.")
@@ -51,11 +55,7 @@ def failures_table(report: FailuresReport, console: Console) -> None:
     if report.discovered_under:
         projects = f"every active project under {report.discovered_under} ({len(report.scope.projects)})"
     _header(report.source, report.scope, report.collected_at, console, projects=projects)
-    for item in report.unreachable:
-        reason = f"{escape(item.project_id)}: {escape(item.reason)}"
-        console.print(f"[red]Unreachable[/] {reason} [dim](failures unknown, not absent)[/]")
-    if report.unreachable:
-        console.print()
+    _unreachable(report.unreachable, "failures", console)
 
     if not report.groups:
         console.print("No error logged by the source in this window for the projects it could read.")
@@ -182,6 +182,14 @@ def doctor_json(report: DoctorReport, member: str) -> str:
 
 def coverage_json(report: CoverageReport) -> str:
     return json.dumps(payloads.coverage(report), indent=2)
+
+
+def _unreachable(projects: tuple[UnreachableProject, ...], facts: str, console: Console) -> None:
+    for item in projects:
+        reason = f"{escape(item.project_id)}: {escape(item.reason)}"
+        console.print(f"[red]Unreachable[/] {reason} [dim]({facts} unknown, not absent)[/]")
+    if projects:
+        console.print()
 
 
 def _header(source: str, scope: Scope, collected_at: datetime, console: Console, projects: str | None = None) -> None:

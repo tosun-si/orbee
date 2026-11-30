@@ -21,12 +21,20 @@ class AuditEventSource(Protocol):
         """Where the events come from, shown with every answer (e.g. `BigQuery my-project.orbee_audit`)."""
         ...
 
-    def list_changes(self, scope: Scope, limit: int) -> list[ChangeEvent]:
-        """At most `limit` changes in the scope, most recent first. Raises SourceUnavailableError."""
+    def list_changes(self, scope: Scope, limit: int, parent: str | None = None) -> list[ChangeEvent]:
+        """At most `limit` changes in the scope, most recent first. Raises SourceUnavailableError.
+
+        `parent` (`organizations/1`, `folders/2`) adds the changes made on the parent itself, such
+        as an organization IAM binding; a source that covers the whole parent already has them.
+        """
         ...
 
     def last_change_per_project(self, scope: Scope) -> dict[str, datetime]:
-        """Time of the latest change of every project with at least one in the window. Raises SourceUnavailableError."""
+        """Time of the latest change of each project with one in the window. Raises SourceUnavailableError.
+
+        A source that covers the whole parent answers for every project it holds; a source read
+        project by project answers for `scope.projects`.
+        """
         ...
 
 

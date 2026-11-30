@@ -10,6 +10,7 @@ from rich.console import Console
 
 from orbee import render
 from orbee.core import window
+from orbee.core.changes import AuditSource
 from orbee.core.errors import InvalidWindowError, OrbeeError
 from orbee.settings import load_settings
 from orbee.wiring import Services, gcp_services
@@ -30,8 +31,18 @@ class Output(StrEnum):
     JSON = "json"
 
 
-def services() -> Services:  # monkeypatched in tests
-    return gcp_services(load_settings())
+def services(audit_source: AuditSource | None = None) -> Services:  # monkeypatched in tests
+    return gcp_services(load_settings(), audit_source)
+
+
+Source = Annotated[
+    AuditSource | None,
+    typer.Option(
+        "--source",
+        help="Where to read the audit logs: logging (Cloud Logging, 400 days, no setup) or bigquery "
+        "(the org-setup sink). Default: ORBEE_AUDIT_SOURCE, else logging.",
+    ),
+]
 
 
 def parse_window(value: str) -> timedelta:
@@ -64,12 +75,17 @@ def changes(
         list[str] | None, typer.Option("--project", "-p", help="Only this project ID (repeatable).")
     ] = None,
     limit: Annotated[int, typer.Option(min=1, max=5000, help="Maximum number of changes shown.")] = 200,
+    source: Source = None,
     output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
 ) -> None:
-    """What changed on the platform: deployments, IAM, configuration (Admin Activity audit logs)."""
+    """What changed on the platform: deployments, IAM, configuration (Admin Activity audit logs).
+
+    Without --project, reads every project under ORBEE_PARENT and the parent itself. Exits with 3
+    when a project could not be read: its changes are unknown, not absent.
+    """
     window = parse_window(since)
     try:
-        report = services().list_changes(datetime.now(UTC) - window, project or (), limit)
+        report = services(audit_source=source).list_changes(datetime.now(UTC) - window, project or (), limit)
     except OrbeeError as exc:
         _fail(exc)
 
@@ -77,6 +93,8 @@ def changes(
         typer.echo(render.changes_json(report))
     else:
         render.changes_table(report, Console())
+    if report.unreachable:
+        raise typer.Exit(code=PARTIAL_EXIT_CODE)
 
 
 @app.command()
@@ -115,6 +133,7 @@ def _fail(exc: OrbeeError) -> NoReturn:
 @app.command()
 def coverage(
     since: Annotated[str, typer.Option(help="Window for the last change of each project: 30m, 24h, 7d.")] = "7d",
+    source: Source = None,
     output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
 ) -> None:
     """Which projects under ORBEE_PARENT Orbee sees, and where it is blind (unlisted project, unreadable logs).
@@ -123,7 +142,7 @@ def coverage(
     """
     window = parse_window(since)
     try:
-        report = services().coverage(datetime.now(UTC) - window)
+        report = services(audit_source=source).coverage(datetime.now(UTC) - window)
     except OrbeeError as exc:
         _fail(exc)
 
@@ -144,6 +163,7 @@ def doctor(
     member: Annotated[
         str, typer.Option(help="Principal to grant in the printed commands, e.g. group:platform@example.com.")
     ] = "MEMBER",
+    source: Source = None,
     output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
 ) -> None:
     """Which permissions you miss to read each source, and the commands that grant them.
@@ -152,7 +172,7 @@ def doctor(
     permission is missing or could not be checked.
     """
     try:
-        report = services().doctor(project or ())
+        report = services(audit_source=source).doctor(project or ())
     except OrbeeError as exc:
         _fail(exc)
 

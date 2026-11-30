@@ -12,7 +12,7 @@ from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound
 from google.cloud import bigquery
 
 from orbee.adapters._errors import reason
-from orbee.core.changes import ACTIVITY_TABLE, ChangeEvent
+from orbee.core.changes import ACTIVITY_TABLE, NOT_CHANGES, ChangeEvent
 from orbee.core.errors import SourceUnavailableError
 from orbee.core.scope import Scope
 
@@ -30,6 +30,7 @@ SELECT
 FROM `{table}`
 WHERE timestamp >= @since
   AND timestamp < @until
+  AND protopayload_auditlog.methodName NOT IN UNNEST(@not_changes)
   AND (ARRAY_LENGTH(@projects) = 0 OR REGEXP_EXTRACT(logName, r'^projects/([^/]+)/') IN UNNEST(@projects))
 ORDER BY timestamp DESC
 LIMIT @limit
@@ -43,6 +44,7 @@ SELECT
 FROM `{table}`
 WHERE timestamp >= @since
   AND timestamp < @until
+  AND protopayload_auditlog.methodName NOT IN UNNEST(@not_changes)
 GROUP BY project_id
 HAVING project_id IS NOT NULL
 """
@@ -52,6 +54,7 @@ def build_last_change_query(table: str, scope: Scope) -> tuple[str, list[QueryPa
     parameters: list[QueryParameter] = [
         bigquery.ScalarQueryParameter("since", "TIMESTAMP", scope.since),
         bigquery.ScalarQueryParameter("until", "TIMESTAMP", scope.until),
+        bigquery.ArrayQueryParameter("not_changes", "STRING", list(NOT_CHANGES)),
     ]
     return _LAST_CHANGE_SQL.format(table=table), parameters
 
@@ -62,6 +65,7 @@ def build_changes_query(table: str, scope: Scope, limit: int) -> tuple[str, list
         bigquery.ScalarQueryParameter("until", "TIMESTAMP", scope.until),
         bigquery.ArrayQueryParameter("projects", "STRING", sorted(scope.projects)),
         bigquery.ScalarQueryParameter("limit", "INT64", limit),
+        bigquery.ArrayQueryParameter("not_changes", "STRING", list(NOT_CHANGES)),
     ]
     return _CHANGES_SQL.format(table=table), parameters
 
@@ -75,9 +79,10 @@ class BigQueryAuditEventSource:
 
     @property
     def description(self) -> str:
-        return f"BigQuery {self._dataset} (Admin Activity audit logs)"
+        return f"BigQuery {self._dataset} (Admin Activity audit logs; without {', '.join(NOT_CHANGES)})"
 
-    def list_changes(self, scope: Scope, limit: int) -> list[ChangeEvent]:
+    def list_changes(self, scope: Scope, limit: int, parent: str | None = None) -> list[ChangeEvent]:
+        # The sink exports the parent's own entries with its projects': `parent` adds nothing.
         return [_to_event(row) for row in self._query(*build_changes_query(self._table, scope, limit))]
 
     def last_change_per_project(self, scope: Scope) -> dict[str, datetime]:

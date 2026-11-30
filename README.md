@@ -10,27 +10,57 @@ across all the projects of an organization at once:
 - Which changes came right before this incident?
 - Who has access to this resource, and through which group or inherited binding?
 
-Orbee is **read-only**. It does not store your metrics or logs: it exports the audit trail and
-the inventory it needs to one BigQuery dataset, queries the sources for the details, and links
-every answer to its evidence in the Google Cloud console.
+Orbee is **read-only** and needs **no setup**: it reads the audit logs and the workload logs
+Google already keeps in every project, and links every answer to its evidence in the Google
+Cloud console.
 
 > Status: pre-alpha. `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer), `orbee coverage` and
 > the MCP server work end to end; see [the roadmap](docs/roadmap.md).
 
-## How it works
-
-```
-organization / folder
- ├── project A ┐
- ├── project B ├─ aggregated log sink ──▶ BigQuery dataset (one table, partitioned) ──▶ orbee CLI / MCP
- └── project C ┘   (Admin Activity audit logs)
-```
-
-The [`org-setup`](terraform/modules/org-setup) Terraform module creates the sink, the dataset
-and the read permissions in one apply. A cross-project question is then one partition-pruned
-query, bounded by `ORBEE_MAX_BYTES_BILLED`.
-
 ## Quick start
+
+```bash
+uv tool install git+https://github.com/tosun-si/orbee.git
+gcloud auth application-default login
+
+export ORBEE_PROJECT=my-platform-tools          # the project Orbee's API calls are billed to
+export ORBEE_PARENT=organizations/123456789012  # or folders/456, or the organization number
+
+orbee doctor                                    # which permissions you miss, and how to grant them
+orbee changes --since 24h
+orbee changes --since 7d -p solis-prd -p billing-prd
+orbee changes --since 2h -o json                # with a console link to each log entry
+```
+
+### What changed: Admin Activity audit logs
+
+```
+organization / folder ──▶ Resource Manager: every active project, nested folders included
+ ├── project A ┐
+ ├── project B ├─ Cloud Logging, _Required bucket ──▶ orbee CLI / MCP
+ └── project C ┘  (Admin Activity audit logs, kept 400 days by Google)
+```
+
+Every deployment, IAM binding and configuration change of the organization, its projects and the
+organization or folder itself, with who made it. Read at the source, 50 projects per Cloud Logging
+call: an 84-project organization answers in about 10 seconds over 24 hours. Entries that change
+nothing (Apigee status heartbeats, Cloud SQL connections, operation polls) are left out: on a real
+organization they are most of the log.
+
+A project whose logs cannot be read is listed as unreachable, its changes unknown, and the
+command exits with code `3`.
+
+#### Optional: the BigQuery audit source
+
+```bash
+orbee changes --source bigquery --since 30d     # or ORBEE_AUDIT_SOURCE=bigquery
+```
+
+The [`org-setup`](terraform/modules/org-setup) Terraform module exports the Admin Activity audit
+logs of the whole organization to one partitioned BigQuery table through an aggregated log sink.
+Use it to keep them beyond 400 days or to query them in SQL; a question is then one
+partition-pruned query, bounded by `ORBEE_MAX_BYTES_BILLED`. It holds the entries from its setup
+on, not before.
 
 ```hcl
 module "orbee" {
@@ -43,25 +73,13 @@ module "orbee" {
 }
 ```
 
-Applying it needs `roles/logging.configWriter` and the right to grant roles on the organization
-(or folder), and the rights to create a dataset and grant roles in `project_id`. The sink creates
-its table with the first exported entry.
+Applying it needs `roles/logging.configWriter`, the right to create a custom role and to grant
+roles on the organization (or folder), and the rights to create a dataset and grant roles in
+`project_id`. The sink creates its table with the first exported entry; set
+`ORBEE_AUDIT_DATASET` to the `dataset_id` output when it is not `orbee_audit`.
 
-The module also grants `reader_members` an **Orbee Reader** custom role on the organization (or
-folder), inherited by every project: see [Permissions](#permissions).
-
-```bash
-uv tool install git+https://github.com/tosun-si/orbee.git
-gcloud auth application-default login
-
-export ORBEE_PROJECT=my-platform-tools      # terraform output project_id
-export ORBEE_AUDIT_DATASET=orbee_audit      # terraform output dataset_id
-export ORBEE_PARENT=organizations/123456789012  # terraform output parent
-
-orbee changes --since 24h
-orbee changes --since 7d -p solis-prd -p billing-prd
-orbee changes --since 2h -o json            # with a console link to each log entry
-```
+The module also grants `reader_members` the **Orbee Reader** custom role on the organization (or
+folder), which the default Cloud Logging source needs as well: see [Permissions](#permissions).
 
 ### What failed: Cloud Run and Cloud Composer
 
@@ -95,7 +113,8 @@ orbee coverage --since 7d
 ```
 
 Lists every active project under `ORBEE_PARENT`, nested folders included, with the time of its
-last change in the window and whether its logs can be read. A project seen in the audit logs but
+last change in the window (read project by project, or in one query with `--source bigquery`) and
+whether its logs can be read. A project seen in the audit logs but
 not listed (a folder you cannot browse), or whose logs cannot be read, is a blind spot: the
 command exits with code `3`. A project without change in the window is quiet, not blind.
 
@@ -119,32 +138,32 @@ Every permission Orbee needs is a read. The list is the contract, short enough t
 
 | Where | Permissions | For | Predefined alternative |
 |---|---|---|---|
-| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list` | `coverage`, `failures` | `roles/browser` + `roles/logging.viewer` |
-| Each project, without a parent | `resourcemanager.projects.get`, `logging.logEntries.list` | `failures -p` | `roles/logging.viewer` |
-| Project hosting the dataset | `bigquery.jobs.create` | `changes`, `coverage` | `roles/bigquery.jobUser` |
-| Audit dataset | `bigquery.tables.get`, `bigquery.tables.getData` | `changes`, `coverage` | `roles/bigquery.dataViewer` |
+| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list` | `changes`, `coverage`, `failures` | `roles/browser` + `roles/logging.viewer` |
+| Each project, without a parent | `resourcemanager.projects.get`, `logging.logEntries.list` | `changes -p`, `failures -p` | `roles/logging.viewer` |
+| Project hosting the dataset (BigQuery source only) | `bigquery.jobs.create` | `changes`, `coverage` | `roles/bigquery.jobUser` |
+| Audit dataset (BigQuery source only) | `bigquery.tables.get`, `bigquery.tables.getData` | `changes`, `coverage` | `roles/bigquery.dataViewer` |
 
-`bigquery.jobs.create` runs queries; without `bigquery.tables.create` or `updateData` it cannot
-write a table. The `org-setup` module creates the first three permissions as the **Orbee Reader**
+With the default Cloud Logging source, the first line is all Orbee needs. `bigquery.jobs.create`
+runs queries; without `bigquery.tables.create` or `updateData` it cannot write a table. The
+`org-setup` module creates the first three permissions as the **Orbee Reader**
 custom role (`parent_reader_access = "custom_role"`, the default), or grants the predefined roles
 (`"predefined_roles"`), or nothing (`"none"`) when access is granted project by project. Reading
 every project's logs is the sensitive part: grant it on a folder, or project by project, when the
 whole organization is too wide.
 
-Setting the module up is the one step that writes: creating the sink and granting the roles
-needs `roles/logging.configWriter`, the right to create a custom role and to grant roles on the
-organization or folder, done once by an administrator.
+Granting these roles is the one step that writes, done once by an administrator: `orbee doctor`
+prints the commands, and the `org-setup` module does it in Terraform.
 
 ## MCP server
 
 `orbee mcp` serves the same questions as read-only MCP tools over stdio: `list_changes`,
-`list_failures`, `coverage` and `doctor`. They return the same payloads as `-o json`, and the server instructions tell
+`list_failures`, `coverage` and `doctor`, with the same `source` choice as `--source`. They return the same payloads as `-o json`, and the server instructions tell
 the agent to keep the answer contract: state source, scope, window and collection time, treat
 unreachable projects as unknown, and present a change near a failure as a hypothesis.
 
 ```bash
 # Claude Code
-claude mcp add orbee -e ORBEE_PROJECT=my-platform-tools -e ORBEE_AUDIT_DATASET=orbee_audit \
+claude mcp add orbee -e ORBEE_PROJECT=my-platform-tools \
   -e ORBEE_PARENT=organizations/123456789012 -- orbee mcp
 ```
 
@@ -157,7 +176,6 @@ claude mcp add orbee -e ORBEE_PROJECT=my-platform-tools -e ORBEE_AUDIT_DATASET=o
       "args": ["mcp"],
       "env": {
         "ORBEE_PROJECT": "my-platform-tools",
-        "ORBEE_AUDIT_DATASET": "orbee_audit",
         "ORBEE_PARENT": "organizations/123456789012"
       }
     }
@@ -174,7 +192,8 @@ call: a missing setting comes back as a tool error naming the variable.
 - **Unknown is not healthy.** What Orbee cannot see is reported as such.
 - **Observed, not guessed.** A change close to an incident is a lead to check, not a cause.
 - **Evidence.** Every fact links back to its source.
-- **Bounded cost.** Every query has a time window and a scan limit.
+- **Bounded cost.** Every read has a time window and a limit.
+- **No copy by default.** Logs are read where Google keeps them; exporting them is opt-in.
 
 ## Development
 

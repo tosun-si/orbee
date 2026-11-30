@@ -13,7 +13,7 @@ from operator import attrgetter
 from orbee.core.changes import ChangesReport
 from orbee.core.coverage import CoverageReport, build_coverage
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
-from orbee.core.failures import FailuresReport, group_failures
+from orbee.core.failures import FailuresReport, UnreachableProject, group_failures
 from orbee.core.permissions import REQUIREMENTS, Check, DoctorReport, Target, evaluate
 from orbee.core.scope import Scope
 from orbee.ports import AuditEventSource, FailureSource, PermissionChecker, ProjectDirectory
@@ -26,20 +26,42 @@ def list_changes(
     *,
     source: AuditEventSource,
     clock: Callable[[], datetime],
+    directory: ProjectDirectory | None = None,
+    parent: str | None = None,
+    logs: FailureSource | None = None,
 ) -> ChangesReport:
-    """What changed on the platform from `since` until now, most recent first."""
+    """What changed on the platform from `since` until now, most recent first.
+
+    Without `projects` and with a `directory`, reads every active project under `parent` and the
+    parent itself: for a source read project by project. Without a directory, an empty scope is
+    every project the source covers. With `logs`, projects whose logs cannot be read are
+    reported as unreachable, never as quiet, and the operation fails when none can be read.
+    """
     if limit < 1:
         raise ValueError("limit must be at least 1")
+    named = frozenset(projects)
+    discovered_under = None
+    if not named and directory is not None and parent is not None:
+        named = frozenset(ref.project_id for ref in directory.list_projects(parent))
+        if not named:
+            raise InvalidScopeError(f"no active project found under {parent}")
+        discovered_under = parent
+    unreachable = logs.unreadable(sorted(named)) if logs is not None and named else {}
+    if named and len(unreachable) == len(named):
+        raise SourceUnavailableError("; ".join(f"{project}: {why}" for project, why in sorted(unreachable.items())))
     collected_at = clock()
-    scope = Scope(since=since, until=collected_at, projects=frozenset(projects))
+    scope = Scope(since=since, until=collected_at, projects=named - unreachable.keys())
     # One extra row tells a complete answer from a cut one.
-    events = sorted(source.list_changes(scope, limit=limit + 1), key=attrgetter("timestamp"), reverse=True)
+    found = source.list_changes(scope, limit=limit + 1, parent=discovered_under)
+    events = sorted(found, key=attrgetter("timestamp"), reverse=True)
     return ChangesReport(
         source=source.description,
-        scope=scope,
+        scope=Scope(since=since, until=collected_at, projects=named),
         collected_at=collected_at,
         changes=tuple(events[:limit]),
         truncated=len(events) > limit,
+        unreachable=tuple(UnreachableProject(project, why) for project, why in sorted(unreachable.items())),
+        discovered_under=discovered_under,
     )
 
 
@@ -104,13 +126,20 @@ def coverage(
     """
     collected_at = clock()
     listed = directory.list_projects(parent)
+    listed_ids = {ref.project_id for ref in listed}
+    logs_errors = logs.unreadable(sorted(listed_ids))
     window = Scope(since=since, until=collected_at)
     audit_error = None
     try:
-        last_changes = audit.last_change_per_project(window)
+        # A source read project by project answers for the readable listed ones; a source that
+        # covers the whole parent also returns the projects missing from the list.
+        last_changes = audit.last_change_per_project(
+            Scope(since=since, until=collected_at, projects=frozenset(listed_ids - logs_errors.keys()))
+        )
     except SourceUnavailableError as exc:
         last_changes, audit_error = {}, str(exc)
-    logs_errors = logs.unreadable(sorted({ref.project_id for ref in listed} | last_changes.keys()))
+    if unlisted := sorted(last_changes.keys() - listed_ids):
+        logs_errors |= logs.unreadable(unlisted)
     return CoverageReport(
         parent=parent,
         sources=(directory.description, audit.description, logs.description),

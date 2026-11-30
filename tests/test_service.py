@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -341,4 +342,80 @@ class TestDoctor:
                 audit_table=None,
                 checker=FakePermissionChecker(),
                 clock=_clock,
+            )
+
+
+class TestListChangesProjectByProject:
+    """A source read project by project (Cloud Logging): projects discovered under the parent, access checked."""
+
+    def test_given_a_parent_when_listing_then_reads_every_listed_project_and_the_parent_itself(self) -> None:
+        # given
+        org_change = replace(make_event(10), container=PARENT)
+        source = FakeAuditEventSource([make_event(5, "solis-prd"), org_change, make_event(20, "other")])
+        directory = FakeProjectDirectory(["solis-dev", "solis-prd"])
+
+        # when
+        report = service.list_changes(
+            NOW - timedelta(hours=1),
+            source=source,
+            clock=_clock,
+            directory=directory,
+            parent=PARENT,
+            logs=FakeFailureSource(),
+        )
+
+        # then
+        assert [change.container for change in report.changes] == ["projects/solis-prd", PARENT]
+        assert (report.scope.projects, report.discovered_under) == (frozenset({"solis-dev", "solis-prd"}), PARENT)
+
+    def test_given_named_projects_and_a_parent_when_listing_then_reads_only_the_named_ones(self) -> None:
+        # given
+        source = FakeAuditEventSource([make_event(5, "solis-prd"), replace(make_event(10), container=PARENT)])
+
+        # when
+        report = service.list_changes(
+            NOW - timedelta(hours=1),
+            ["solis-prd"],
+            source=source,
+            clock=_clock,
+            directory=FakeProjectDirectory(["solis-dev", "solis-prd"]),
+            parent=PARENT,
+        )
+
+        # then
+        assert [change.container for change in report.changes] == ["projects/solis-prd"]
+        assert report.discovered_under is None
+
+    def test_given_an_unreadable_project_when_listing_then_reports_it_and_reads_the_others(self) -> None:
+        # given
+        source = FakeAuditEventSource([make_event(5, "solis-dev")])
+        logs = FakeFailureSource(unreachable=frozenset({"solis-prd"}))
+
+        # when
+        report = service.list_changes(
+            NOW - timedelta(hours=1), ["solis-dev", "solis-prd"], source=source, clock=_clock, logs=logs
+        )
+
+        # then
+        assert [item.project_id for item in report.unreachable] == ["solis-prd"]
+        assert source.read_scopes[0].projects == frozenset({"solis-dev"})
+        assert report.scope.projects == frozenset({"solis-dev", "solis-prd"})
+        assert not report.complete
+
+    def test_given_every_project_unreadable_when_listing_then_raises_instead_of_reporting_no_change(self) -> None:
+        logs = FakeFailureSource(unreachable=frozenset({"solis-dev"}))
+
+        with pytest.raises(SourceUnavailableError, match="solis-dev"):
+            service.list_changes(
+                NOW - timedelta(hours=1), ["solis-dev"], source=FakeAuditEventSource(), clock=_clock, logs=logs
+            )
+
+    def test_given_no_project_under_the_parent_when_listing_then_rejects_the_scope(self) -> None:
+        with pytest.raises(InvalidScopeError, match="no active project"):
+            service.list_changes(
+                NOW - timedelta(hours=1),
+                source=FakeAuditEventSource(),
+                clock=_clock,
+                directory=FakeProjectDirectory([]),
+                parent=PARENT,
             )

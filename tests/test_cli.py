@@ -12,6 +12,7 @@ import typer
 from typer.testing import CliRunner
 
 from orbee import cli, service
+from orbee.core.changes import AuditSource
 from orbee.wiring import Services, utc_now
 from tests.conftest import (
     FakeAuditEventSource,
@@ -31,12 +32,13 @@ def _fake_services(
     failure_source: FakeFailureSource | None = None,
     directory: FakeProjectDirectory | None = None,
     checker: FakePermissionChecker | None = None,
+    audit_source: AuditSource | None = None,
 ) -> Services:
     audit, failures = source or FakeAuditEventSource(), failure_source or FakeFailureSource()
     parent = PARENT if directory else None
     return Services(
         list_changes=lambda since, projects, limit: service.list_changes(
-            since, projects, limit, source=audit, clock=utc_now
+            since, projects, limit, source=audit, clock=utc_now, logs=failures
         ),
         list_failures=lambda since, projects, limit: service.list_failures(
             since, projects, limit, source=failures, clock=utc_now, directory=directory, parent=parent
@@ -96,6 +98,39 @@ class TestChangesCommand:
         assert result.exit_code == 0, result.output
         assert "fake audit source" in result.output
         assert "solis-dev" in result.output
+
+    @pytest.mark.parametrize(("arguments", "expected"), [([], None), (["--source", "bigquery"], AuditSource.BIGQUERY)])
+    def test_given_a_source_option_when_running_then_reads_the_audit_logs_there(
+        self, monkeypatch, arguments, expected
+    ) -> None:
+        # given
+        requested = []
+
+        def services(audit_source=None):
+            requested.append(audit_source)
+            return _fake_services()
+
+        monkeypatch.setattr(cli, "services", services)
+
+        # when
+        result = CliRunner().invoke(cli.app, ["changes", *arguments])
+
+        # then
+        assert result.exit_code == 0, result.output
+        assert requested == [expected]
+
+    def test_given_an_unreadable_project_when_running_then_reports_it_and_exits_3(self, monkeypatch) -> None:
+        # given
+        failure_source = FakeFailureSource(unreachable=frozenset({"solis-prd"}))
+        monkeypatch.setattr(cli, "services", partial(_fake_services, failure_source=failure_source))
+
+        # when
+        result = CliRunner().invoke(cli.app, ["changes", "-p", "solis-dev", "-p", "solis-prd"], env={"COLUMNS": "200"})
+
+        # then
+        assert result.exit_code == cli.PARTIAL_EXIT_CODE, result.output
+        assert "Unreachable solis-prd" in result.output
+        assert "changes unknown, not absent" in result.output
 
     def test_given_unavailable_source_when_running_then_exits_with_error(self, monkeypatch) -> None:
         # given

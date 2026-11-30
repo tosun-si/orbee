@@ -8,6 +8,7 @@ spots.
 
 - [x] `org-setup` Terraform module: aggregated sink of Admin Activity audit logs to BigQuery
 - [x] `orbee changes`: changes across projects, filtered by window and project, with evidence links
+- [x] Cloud Logging audit source by default (no setup, 400 days), BigQuery sink as `--source bigquery`
 - [x] `orbee coverage`: projects under the parent, last change, readable logs; blind spots flagged
 - [x] `orbee failures`: Cloud Composer (Airflow) task, DAG import and component errors, read at the source
 - [x] `orbee failures` on Cloud Run: 5xx requests, container failures, application errors, job executions
@@ -17,6 +18,7 @@ spots.
 - [x] Orbee Reader custom role: three read permissions on the parent, kept in sync with the code
 - [ ] Projects mode without parent: projects listed in a config file, coverage on that list
 - [ ] Existing sink mode: read an audit dataset or log bucket the organization already exports to
+- [ ] Change noise filter configurable (methods left out are fixed in `orbee.core.changes.NOT_CHANGES` today)
 - [x] MCP server (`orbee mcp`, stdio) exposing the same use cases to Claude Code, Gemini CLI and other MCP clients
 - [ ] Release to PyPI
 

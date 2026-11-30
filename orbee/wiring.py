@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from functools import cache
 
 from orbee import service
-from orbee.core.changes import ACTIVITY_TABLE, ChangesReport
+from orbee.core.changes import ACTIVITY_TABLE, AuditSource, ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.errors import ConfigurationError
 from orbee.core.failures import FailuresReport
@@ -33,9 +33,23 @@ class Services:
     doctor: Callable[[Iterable[str]], DoctorReport]
 
 
-def gcp_services(settings: Settings) -> Services:
+def gcp_services(settings: Settings, audit_source: AuditSource | None = None) -> Services:
+    """`audit_source` overrides `settings.audit_source` (the --source option)."""
+    on_bigquery = (audit_source or settings.audit_source) is AuditSource.BIGQUERY
+
+    @cache
+    def logging_client():
+        from google.cloud import logging as cloud_logging
+
+        return cloud_logging.Client(project=settings.project)
+
     @cache
     def audit_event_source():
+        if not on_bigquery:
+            from orbee.adapters.cloud_logging_audit import CloudLoggingAuditEventSource
+
+            return CloudLoggingAuditEventSource(logging_client())
+
         from google.cloud import bigquery
 
         from orbee.adapters.bigquery import BigQueryAuditEventSource
@@ -55,15 +69,13 @@ def gcp_services(settings: Settings) -> Services:
 
     @cache
     def failure_source():
-        from google.cloud import logging as cloud_logging
-
         from orbee.adapters.cloud_logging import CloudLoggingFailureSource
 
         def iam(project: str, permissions: list[str]) -> list[str]:
             response = projects_client().test_iam_permissions(resource=f"projects/{project}", permissions=permissions)
             return list(response.permissions)
 
-        return CloudLoggingFailureSource(cloud_logging.Client(project=settings.project), iam)
+        return CloudLoggingFailureSource(logging_client(), iam)
 
     @cache
     def project_directory():
@@ -96,8 +108,16 @@ def gcp_services(settings: Settings) -> Services:
         return parent
 
     return Services(
+        # The BigQuery table covers the whole parent in one query; Cloud Logging is read project by project.
         list_changes=lambda since, projects, limit: service.list_changes(
-            since, projects, limit, source=audit_event_source(), clock=utc_now
+            since,
+            projects,
+            limit,
+            source=audit_event_source(),
+            clock=utc_now,
+            directory=project_directory() if parent and not on_bigquery else None,
+            parent=parent,
+            logs=None if on_bigquery else failure_source(),
         ),
         list_failures=lambda since, projects, limit: service.list_failures(
             since,
@@ -119,8 +139,8 @@ def gcp_services(settings: Settings) -> Services:
         doctor=lambda projects: service.doctor(
             parent=None if projects else parent,
             projects=projects,
-            host_project=settings.project,
-            audit_table=f"{settings.project}.{settings.audit_dataset}.{ACTIVITY_TABLE}",
+            host_project=settings.project if on_bigquery else None,
+            audit_table=f"{settings.project}.{settings.audit_dataset}.{ACTIVITY_TABLE}" if on_bigquery else None,
             checker=permission_checker(),
             clock=utc_now,
         ),
