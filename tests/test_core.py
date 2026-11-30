@@ -64,9 +64,9 @@ class TestParseParent:
         ("value", "expected"),
         [
             # --- Case 1: bare organization number ---
-            ("841227719439", "organizations/841227719439"),
+            ("123456789012", "organizations/123456789012"),
             # --- Case 2: organization resource name ---
-            ("organizations/841227719439", "organizations/841227719439"),
+            ("organizations/123456789012", "organizations/123456789012"),
             # --- Case 3: folder resource name ---
             (" folders/123 ", "folders/123"),
         ],
@@ -74,7 +74,7 @@ class TestParseParent:
     def test_given_parent_when_parsing_then_returns_resource_name(self, value: str, expected: str) -> None:
         assert parse_parent(value) == expected
 
-    @pytest.mark.parametrize("value", ["groupbees.fr", "projects/solis-dev", "folders/", ""])
+    @pytest.mark.parametrize("value", ["example.com", "projects/solis-dev", "folders/", ""])
     def test_given_invalid_parent_when_parsing_then_raises(self, value: str) -> None:
         with pytest.raises(InvalidScopeError):
             parse_parent(value)
