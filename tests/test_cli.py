@@ -13,10 +13,12 @@ from typer.testing import CliRunner
 
 from orbee import cli, service
 from orbee.core.changes import AuditSource
+from orbee.core.permissions import READER_PERMISSIONS
 from orbee.wiring import Services, utc_now
 from tests.conftest import (
     FakeAuditEventSource,
     FakeFailureSource,
+    FakeIamPolicySource,
     FakePermissionChecker,
     FakeProjectDirectory,
     make_event,
@@ -33,6 +35,7 @@ def _fake_services(
     directory: FakeProjectDirectory | None = None,
     checker: FakePermissionChecker | None = None,
     audit_source: AuditSource | None = None,
+    iam: FakeIamPolicySource | None = None,
 ) -> Services:
     audit, failures = source or FakeAuditEventSource(), failure_source or FakeFailureSource()
     parent = PARENT if directory else None
@@ -53,6 +56,9 @@ def _fake_services(
             audit_table="platform.orbee_audit.cloudaudit_googleapis_com_activity",
             checker=checker or FakePermissionChecker(),
             clock=utc_now,
+        ),
+        list_access=lambda match, limit, risky_only: service.list_access(
+            PARENT, match, limit, risky_only, source=iam or FakeIamPolicySource(), clock=utc_now
         ),
     )
 
@@ -322,7 +328,7 @@ class TestDoctorCommand:
     def test_given_every_permission_held_when_running_with_json_then_exits_0(self, monkeypatch) -> None:
         # given
         held = {
-            PARENT: ["logging.logEntries.list", "resourcemanager.folders.get", "resourcemanager.projects.get"],
+            PARENT: list(READER_PERMISSIONS),
             "projects/platform": ["bigquery.jobs.create"],
             "platform.orbee_audit.cloudaudit_googleapis_com_activity": [
                 "bigquery.tables.get",

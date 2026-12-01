@@ -8,6 +8,7 @@ import pytest
 from orbee import service
 from orbee.core.changes import ChangeFilter
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
+from orbee.core.permissions import READER_PERMISSIONS
 from tests.conftest import (
     NOW,
     FakeAuditEventSource,
@@ -295,7 +296,7 @@ class TestDoctor:
         # given
         checker = FakePermissionChecker(
             held={
-                PARENT: ["logging.logEntries.list", "resourcemanager.folders.get", "resourcemanager.projects.get"],
+                PARENT: list(READER_PERMISSIONS),
                 "projects/platform": ["bigquery.jobs.create"],
             },
             errors={"platform.orbee_audit.t": "platform.orbee_audit.t not found"},

@@ -1,6 +1,7 @@
 # cp .envrc.example .envrc && direnv allow   (.envrc is gitignored)
 export ORBEE_PROJECT=my-platform-tools          # project Orbee's API calls are billed to
 export ORBEE_PARENT=organizations/123456789012  # org or folder covered (changes, coverage, failures without -p)
+# export ORBEE_INTERNAL_DOMAINS=example.com,example.fr  # orbee access: default the org's domain
 # BigQuery audit source (org-setup module), instead of Cloud Logging:
 # export ORBEE_AUDIT_SOURCE=bigquery
 # export ORBEE_AUDIT_DATASET=orbee_audit        # terraform output dataset_id

@@ -10,6 +10,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from orbee import payloads
+from orbee.core.access import AccessReport
 from orbee.core.changes import ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.failures import FailuresReport, UnreachableProject
@@ -208,3 +209,44 @@ def _header(source: str, scope: Scope, collected_at: datetime, console: Console,
 
 def _fmt(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def access_table(report: AccessReport, console: Console) -> None:
+    console.print(f"[bold]Parent[/]    {escape(report.parent)}")
+    console.print(f"[bold]Source[/]    {escape(report.source)}")
+    console.print(f"[bold]Collected[/] {_fmt(report.collected_at)} UTC")
+    narrowed = {"member": report.match.member, "role": report.match.role, "resource": report.match.resource}
+    shown = [f"{name} contains {value!r}" for name, value in narrowed.items() if value is not None]
+    if report.risky_only:
+        shown.append("risky only")
+    if shown:
+        console.print(f"[bold]Filter[/]    {escape(', '.join(shown))}")
+    domains = ", ".join(sorted(report.internal_domains)) or "unknown: external members not assessed"
+    console.print(f"[bold]Internal[/]  {escape(domains)}")
+    console.print()
+
+    if not report.grants:
+        console.print("No binding matches under the parent.")
+    else:
+        table = Table()
+        for column in ("Member", "Role", "Resource", "Risks"):
+            table.add_column(column, overflow="fold")
+        for grant in report.grants:
+            binding = grant.binding
+            resource = binding.resource.removeprefix("//").replace("cloudresourcemanager.googleapis.com/", "")
+            if binding.condition:
+                resource += f"\n[dim]if {escape(binding.condition)}[/]"
+            table.add_row(
+                escape(binding.member),
+                escape(binding.role),
+                resource if binding.condition else escape(resource),
+                "[red]" + ", ".join(grant.risks) + "[/]" if grant.risks else "",
+            )
+        console.print(table)
+    console.print(f"{len(report.grants)} bindings, {sum(1 for grant in report.grants if grant.risks)} with a risk.")
+    if report.truncated:
+        console.print("[yellow]Cut at --limit:[/] bindings are missing; narrow with --member, --role or --resource.")
+
+
+def access_json(report: AccessReport) -> str:
+    return json.dumps(payloads.access(report), indent=2)

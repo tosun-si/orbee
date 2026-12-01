@@ -10,6 +10,7 @@ from rich.console import Console
 
 from orbee import render
 from orbee.core import window
+from orbee.core.access import AccessFilter
 from orbee.core.changes import AuditSource, ChangeFilter
 from orbee.core.errors import InvalidWindowError, OrbeeError
 from orbee.settings import load_settings
@@ -190,6 +191,39 @@ def doctor(
     else:
         render.doctor_table(report, Console(), member)
     if not report.ok:
+        raise typer.Exit(code=PARTIAL_EXIT_CODE)
+
+
+@app.command()
+def access(
+    member: Annotated[
+        str | None, typer.Option(help="Only members containing this text: alice@, group:platform, allUsers.")
+    ] = None,
+    role: Annotated[str | None, typer.Option(help="Only roles containing this text: roles/owner, storage.")] = None,
+    resource: Annotated[
+        str | None, typer.Option(help="Only resources containing this text: a project, bucket or dataset.")
+    ] = None,
+    risky: Annotated[
+        bool, typer.Option("--risky", help="Only bindings with a risk: public, basic role to a person, external.")
+    ] = False,
+    limit: Annotated[int, typer.Option(min=1, max=50000, help="Maximum number of bindings read.")] = 5000,
+    output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
+) -> None:
+    """Who has access: every IAM binding under ORBEE_PARENT (organization, folders, projects, resources).
+
+    Exits with 3 when the bindings are cut at --limit: missing is not proof of no access.
+    """
+    try:
+        match = AccessFilter(member=member, role=role, resource=resource)
+        report = services().list_access(match, limit, risky)
+    except OrbeeError as exc:
+        _fail(exc)
+
+    if output is Output.JSON:
+        typer.echo(render.access_json(report))
+    else:
+        render.access_table(report, Console())
+    if not report.complete:
         raise typer.Exit(code=PARTIAL_EXIT_CODE)
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from urllib.parse import quote
 
+from orbee.core.access import Binding
 from orbee.core.changes import ChangeEvent
 
 _LOGS_EXPLORER = "https://console.cloud.google.com/logs/query"
@@ -22,6 +23,16 @@ def entry_url(project_id: str, log_entry_id: str, timestamp: datetime) -> str:
     query = quote(f'insertId="{log_entry_id}"', safe="")
     time_range = f"{_iso(timestamp - timedelta(minutes=1))}%2F{_iso(timestamp + timedelta(minutes=1))}"
     return f"{_LOGS_EXPLORER};query={query};timeRange={time_range}?project={project_id}"
+
+
+def iam_page_url(binding: Binding) -> str | None:
+    """IAM page of the project, folder or organization a binding is on; None for other resources."""
+    _, _, path = binding.resource.partition("//cloudresourcemanager.googleapis.com/")
+    kind, _, number = path.partition("/")
+    query = {"projects": "project", "folders": "folder", "organizations": "organizationId"}.get(kind)
+    if query is None or not number or "/" in number:
+        return None
+    return f"https://console.cloud.google.com/iam-admin/iam?{query}={number}"
 
 
 def _iso(moment: datetime) -> str:

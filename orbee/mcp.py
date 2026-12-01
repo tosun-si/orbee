@@ -19,6 +19,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from orbee import payloads
+from orbee.core.access import AccessFilter
 from orbee.core.changes import AuditSource, ChangeFilter
 from orbee.core.errors import OrbeeError
 from orbee.core.window import parse_window
@@ -28,7 +29,8 @@ from orbee.wiring import Services, gcp_services, utc_now
 INSTRUCTIONS = """\
 Orbee answers questions about a Google Cloud organization across its projects: what changed
 (Admin Activity audit logs), what failed (Cloud Run services and jobs, Cloud Composer / Airflow, BigQuery jobs)
-which projects it can see (coverage) and which permissions it misses (doctor). It is read-only.
+who has access (IAM bindings of every resource), which projects it can see (coverage) and which
+permissions it misses (doctor). It is read-only.
 
 When you report an answer:
 - State its source, its projects, its window (since → until, UTC) and its collected_at.
@@ -134,6 +136,32 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         """
         report = _answer(lambda: services(audit_source=source).doctor(projects or ()))
         return payloads.doctor(report)
+
+    @server.tool(annotations=_READ_ONLY, structured_output=True)
+    def list_access(
+        member: Annotated[
+            str | None, Field(description="Only members containing this text: alice@, group:platform, allUsers.")
+        ] = None,
+        role: Annotated[str | None, Field(description="Only roles containing this text: roles/owner, storage.")] = None,
+        resource: Annotated[
+            str | None, Field(description="Only resources containing this text: a project, bucket or dataset.")
+        ] = None,
+        risky_only: Annotated[
+            bool, Field(description="Only bindings with a risk: public, basic role to a person, external member.")
+        ] = False,
+        limit: Annotated[int, Field(ge=1, le=50000, description="Maximum number of bindings returned.")] = 5000,
+    ) -> dict[str, Any]:
+        """Who has access: every IAM binding of the configured organization or folder, its folders,
+        projects and resources (buckets, datasets, secrets...), with its risks.
+
+        Direct bindings only: access through a group's members or inherited from a parent is not
+        expanded, so say so when you answer "can X access Y". `truncated` means bindings are
+        missing. To find who granted a binding and when, call list_changes with method SetIamPolicy.
+        """
+        report = _answer(
+            lambda: services().list_access(AccessFilter(member=member, role=role, resource=resource), limit, risky_only)
+        )
+        return payloads.access(report)
 
     return server
 

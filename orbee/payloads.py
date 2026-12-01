@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from orbee.core.access import AccessReport
 from orbee.core.changes import ChangeEvent, ChangesReport
 from orbee.core.coverage import CoverageReport
-from orbee.core.evidence import entry_url, log_entry_url
+from orbee.core.evidence import entry_url, iam_page_url, log_entry_url
 from orbee.core.failures import FailureGroup, FailuresReport
 from orbee.core.permissions import DoctorReport, grant_commands
 
@@ -134,3 +135,30 @@ def doctor(report: DoctorReport, member: str = "MEMBER") -> dict[str, Any]:
             for check in report.checks
         ],
     }
+
+
+def access(report: AccessReport) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "source": report.source,
+        "parent": report.parent,
+        "filter": {"member": report.match.member, "role": report.match.role, "resource": report.match.resource},
+        "risky_only": report.risky_only,
+        "internal_domains": sorted(report.internal_domains),
+        "collected_at": report.collected_at.isoformat(),
+        "complete": report.complete,
+        "truncated": report.truncated,
+        "bindings": [
+            {
+                "member": grant.binding.member,
+                "role": grant.binding.role,
+                "resource": grant.binding.resource,
+                "asset_type": grant.binding.asset_type,
+                "project_id": grant.binding.project_id,
+                "condition": grant.binding.condition,
+                "risks": [str(risk) for risk in grant.risks],
+                "evidence_url": iam_page_url(grant.binding),
+            }
+            for grant in report.grants
+        ],
+    }
+    return payload

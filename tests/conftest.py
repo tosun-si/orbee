@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
+from orbee.core.access import AccessFilter, Binding
 from orbee.core.changes import NO_FILTER, ChangeEvent, ChangeFilter
 from orbee.core.coverage import ProjectRef
 from orbee.core.errors import SourceUnavailableError
@@ -181,3 +182,39 @@ class FakePermissionChecker:
         if resource in self._errors:
             raise SourceUnavailableError(self._errors[resource])
         return [permission for permission in permissions if permission in self._held.get(resource, [])]
+
+
+class FakeIamPolicySource:
+    description = "fake IAM policy source"
+
+    def __init__(
+        self, bindings: list[Binding] | None = None, domains: frozenset[str] = frozenset(), unavailable: bool = False
+    ) -> None:
+        self._bindings = bindings or []
+        self._domains = domains
+        self._unavailable = unavailable
+
+    def search_bindings(self, parent: str, match: AccessFilter, limit: int) -> list[Binding]:
+        if self._unavailable:
+            raise SourceUnavailableError("fake IAM source is down")
+        return [binding for binding in self._bindings if match.matches(binding)][:limit]
+
+    def internal_domains(self, parent: str) -> frozenset[str]:
+        return self._domains
+
+
+def make_binding(member: str, role: str = "roles/viewer", project: str | None = "solis-dev") -> Binding:
+    resource = (
+        f"//cloudresourcemanager.googleapis.com/projects/{project}"
+        if project
+        else "//cloudresourcemanager.googleapis.com/organizations/123456789012"
+    )
+    return Binding(
+        resource=resource,
+        asset_type="cloudresourcemanager.googleapis.com/Project"
+        if project
+        else "cloudresourcemanager.googleapis.com/Organization",
+        project_id=project,
+        role=role,
+        member=member,
+    )

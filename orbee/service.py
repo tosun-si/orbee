@@ -10,13 +10,14 @@ from collections.abc import Callable, Iterable
 from datetime import datetime
 from operator import attrgetter
 
+from orbee.core.access import AccessFilter, AccessReport, Grant, risks
 from orbee.core.changes import NO_FILTER, ChangeFilter, ChangesReport
 from orbee.core.coverage import CoverageReport, build_coverage
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
 from orbee.core.failures import FailuresReport, UnreachableProject, group_failures
 from orbee.core.permissions import REQUIREMENTS, Check, DoctorReport, Target, evaluate
 from orbee.core.scope import Scope
-from orbee.ports import AuditEventSource, FailureSource, PermissionChecker, ProjectDirectory
+from orbee.ports import AuditEventSource, FailureSource, IamPolicySource, PermissionChecker, ProjectDirectory
 
 
 def list_changes(
@@ -188,3 +189,39 @@ def doctor(
             continue
         checks.append(evaluate(requirement, resource, held))
     return DoctorReport(source=checker.description, collected_at=clock(), checks=tuple(checks))
+
+
+def list_access(
+    parent: str,
+    match: AccessFilter,
+    limit: int = 5000,
+    risky_only: bool = False,
+    *,
+    source: IamPolicySource,
+    clock: Callable[[], datetime],
+    internal_domains: Iterable[str] = (),
+) -> AccessReport:
+    """Who holds which role on what, under `parent`: organization, folders, projects, resources.
+
+    Each binding carries its risks (public, basic role to a person, external member). External
+    is assessed against `internal_domains`, or the organization's domain when none is given.
+    """
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
+    collected_at = clock()
+    # One extra binding tells a complete answer from a cut one.
+    bindings = source.search_bindings(parent, match, limit + 1)
+    domains = frozenset(domain.lower() for domain in internal_domains) or source.internal_domains(parent)
+    grants = [Grant(binding, risks(binding, domains)) for binding in bindings[:limit]]
+    if risky_only:
+        grants = [grant for grant in grants if grant.risks]
+    return AccessReport(
+        source=source.description,
+        parent=parent,
+        collected_at=collected_at,
+        grants=tuple(grants),
+        truncated=len(bindings) > limit,
+        match=match,
+        internal_domains=domains,
+        risky_only=risky_only,
+    )

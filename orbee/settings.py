@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     Needed by `orbee coverage`, and by `orbee failures` without --project.
     """
 
+    internal_domains: str | None = None
+    """Comma-separated domains of the organization (`example.com,example.fr`), for `orbee access`.
+
+    Members of other domains are flagged as external. Default: the organization's primary domain.
+    """
+
     max_bytes_billed: int = 5 * 1024**3
     """Upper bound on the bytes a single BigQuery query may scan: a query above it fails instead of costing."""
 

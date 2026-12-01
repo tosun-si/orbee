@@ -36,7 +36,11 @@ class TestEvaluate:
 
         # then
         assert check.status is CheckStatus.MISSING
-        assert check.missing == ("logging.logEntries.list", "resourcemanager.folders.get")
+        assert check.missing == (
+            "cloudasset.assets.searchAllIamPolicies",
+            "logging.logEntries.list",
+            "resourcemanager.folders.get",
+        )
         assert check.nothing_held is False
 
     def test_given_no_permission_held_when_evaluating_then_flags_that_the_resource_may_not_exist(self) -> None:
@@ -78,7 +82,11 @@ class TestGrantCommands:
         commands = grant_commands(check, "user:a@example.com")
 
         # then
-        assert [command.split("--role=")[1] for command in commands] == ["roles/browser", "roles/logging.viewer"]
+        assert [command.split("--role=")[1] for command in commands] == [
+            "roles/browser",
+            "roles/logging.viewer",
+            "roles/cloudasset.viewer",
+        ]
         assert all(
             command.startswith("gcloud resource-manager folders add-iam-policy-binding 456") for command in commands
         )

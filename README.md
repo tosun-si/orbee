@@ -119,6 +119,26 @@ truncated, and the others are read again without it.
 A project Orbee cannot read is listed as unreachable, its failures unknown, and the command
 exits with code `3`; when no project can be read, it fails with code `1`.
 
+### Who has access: every IAM binding of the organization
+
+```bash
+orbee access --risky                            # public, owner/editor to a person, external members
+orbee access --member alice@                    # everything alice holds, on any resource
+orbee access --role roles/owner -o json         # every owner, with a console link to the IAM page
+orbee access --resource billing --role storage  # who holds a storage role on the billing resources
+```
+
+One Cloud Asset Inventory search covers the organization (or folder), its folders, projects and
+resources with a policy of their own: buckets, datasets, secrets, service accounts. Each binding
+carries its risks: **public** (`allUsers`, `allAuthenticatedUsers`), **basic_role** (owner or
+editor granted to a person or a group) and **external** (a user, group or domain outside the
+organization's domain, or `ORBEE_INTERNAL_DOMAINS`). Bindings are direct: access through a
+group's members or inherited from a parent is not expanded. Who granted a binding, and when, is
+`orbee changes --method SetIamPolicy`.
+
+The command exits with code `3` when the bindings are cut at `--limit`. Cloud Asset Inventory is
+billed and quota-checked on `ORBEE_PROJECT`: enable `cloudasset.googleapis.com` there.
+
 ### Coverage: where Orbee is blind
 
 ```bash
@@ -151,14 +171,14 @@ Every permission Orbee needs is a read. The list is the contract, short enough t
 
 | Where | Permissions | For | Predefined alternative |
 |---|---|---|---|
-| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list` | `changes`, `coverage`, `failures` | `roles/browser` + `roles/logging.viewer` |
+| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list`, `cloudasset.assets.searchAllIamPolicies` | `access`, `changes`, `coverage`, `failures` | `roles/browser` + `roles/logging.viewer` + `roles/cloudasset.viewer` |
 | Each project, without a parent | `resourcemanager.projects.get`, `logging.logEntries.list` | `changes -p`, `failures -p` | `roles/logging.viewer` |
 | Project hosting the dataset (BigQuery source only) | `bigquery.jobs.create` | `changes`, `coverage` | `roles/bigquery.jobUser` |
 | Audit dataset (BigQuery source only) | `bigquery.tables.get`, `bigquery.tables.getData` | `changes`, `coverage` | `roles/bigquery.dataViewer` |
 
 With the default Cloud Logging source, the first line is all Orbee needs. `bigquery.jobs.create`
 runs queries; without `bigquery.tables.create` or `updateData` it cannot write a table. The
-`org-setup` module creates the first three permissions as the **Orbee Reader**
+`org-setup` module creates the first four permissions as the **Orbee Reader**
 custom role (`parent_reader_access = "custom_role"`, the default), or grants the predefined roles
 (`"predefined_roles"`), or nothing (`"none"`) when access is granted project by project. Reading
 every project's logs is the sensitive part: grant it on a folder, or project by project, when the
@@ -171,7 +191,7 @@ off: the role and its bindings, nothing else).
 ## MCP server
 
 `orbee mcp` serves the same questions as read-only MCP tools over stdio: `list_changes`,
-`list_failures`, `coverage` and `doctor`, with the same `source` choice as `--source`. They return the same payloads as `-o json`, and the server instructions tell
+`list_failures`, `list_access`, `coverage` and `doctor`, with the same `source` choice as `--source`. They return the same payloads as `-o json`, and the server instructions tell
 the agent to keep the answer contract: state source, scope, window and collection time, treat
 unreachable projects as unknown, and present a change near a failure as a hypothesis.
 

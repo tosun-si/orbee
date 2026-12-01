@@ -40,7 +40,7 @@ class TestTools:
         tools = anyio.run(list_tools)
 
         # then
-        assert {tool.name for tool in tools} == {"coverage", "doctor", "list_changes", "list_failures"}
+        assert {tool.name for tool in tools} == {"coverage", "doctor", "list_access", "list_changes", "list_failures"}
         assert all(tool.annotations.read_only_hint and not tool.annotations.destructive_hint for tool in tools)
 
 
@@ -160,4 +160,4 @@ class TestStdioServer:
         tools = anyio.run(list_tools)
 
         # then
-        assert {tool.name for tool in tools} == {"coverage", "doctor", "list_changes", "list_failures"}
+        assert {tool.name for tool in tools} == {"coverage", "doctor", "list_access", "list_changes", "list_failures"}

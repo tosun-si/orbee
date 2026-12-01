@@ -394,6 +394,19 @@ pyopenssl = [
 ]
 
 [[package]]
+name = "google-cloud-access-context-manager"
+version = "0.6.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "google-api-core", extra = ["grpc"] },
+    { name = "protobuf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/26/1b/faeb0a823daac87e168ed9580ba025329911db92b0b00a0313a973432439/google_cloud_access_context_manager-0.6.2.tar.gz", hash = "sha256:d579d53c9ee69735fc49ff50784eb1bd50041c9dba06bbbf412de9abf04dea01", size = 47239, upload-time = "2026-10-22T23:43:16.466Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/51/87/a8a188aef49ae63aaba01147183d52ef1c259368a19eda7fdf0bbdb91113/google_cloud_access_context_manager-0.6.2-py3-none-any.whl", hash = "sha256:238b2b9b9f0ee23ed165103ef739fa653b08c492f12f5189c4ee588b9287b333", size = 59544, upload-time = "2026-10-22T23:42:46.407Z" },
+]
+
+[[package]]
 name = "google-cloud-appengine-logging"
 version = "1.11.0"
 source = { registry = "https://pypi.org/simple" }
@@ -407,6 +420,26 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ac/34/aec7eca310c84a106a22dfaad076766c2e2ebe0389bdb88270a22c807f9d/google_cloud_appengine_logging-1.11.0.tar.gz", hash = "sha256:ce053792df98fde4790c5f070176088c9ebf0e55a37c754c8f8e11b28ddb4d73", size = 21678, upload-time = "2026-10-01T18:14:43.6Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/2f/a8/da5d9865b0e1ce53194eb1052484303f86e94cd87f3b6d49511690f70ea6/google_cloud_appengine_logging-1.11.0-py3-none-any.whl", hash = "sha256:4d70953a0f35d0295256d977e7e3962242674d64c72fcb3e48b10a1cbf4f9b54", size = 20251, upload-time = "2026-10-01T18:08:00.913Z" },
+]
+
+[[package]]
+name = "google-cloud-asset"
+version = "4.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "google-api-core", extra = ["grpc"] },
+    { name = "google-auth" },
+    { name = "google-cloud-access-context-manager" },
+    { name = "google-cloud-org-policy" },
+    { name = "google-cloud-os-config" },
+    { name = "grpc-google-iam-v1" },
+    { name = "grpcio" },
+    { name = "proto-plus" },
+    { name = "protobuf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/9d/12/bb9e03e64e4a6bed7ac794526a5e5234b1ca8110bb0ba5d6c94bca66552e/google_cloud_asset-4.5.0.tar.gz", hash = "sha256:55ca670d06046d6e8cf80f5fcd680c10d31c7d8407659904975fbbd41b757c97", size = 306260, upload-time = "2026-10-01T18:14:48.026Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7b/81/62e4f484e9c2e6dcf64d65584a49dd8df17375346c970701930487451d7f/google_cloud_asset-4.5.0-py3-none-any.whl", hash = "sha256:c46142a4aeb8af098a7db4102944ada66f7948c06785546068b232c513d59805", size = 286293, upload-time = "2026-10-01T18:08:06.504Z" },
 ]
 
 [[package]]
@@ -472,6 +505,38 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e1/5b/fbb367f8bb05b3e968048686f440181765a8681c3a07cfa901814f9280e1/google_cloud_logging-3.17.0.tar.gz", hash = "sha256:d7343f2b82b4f9e9244bfc8aba7ad034c415f9bbb405ed28d1125aa37d270b72", size = 292071, upload-time = "2026-10-01T18:17:01.302Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/35/53/911cbf97517123350292ac6edba7d130ee44acccfd3e2a36f6807f32da14/google_cloud_logging-3.17.0-py3-none-any.whl", hash = "sha256:da2819da683a5135e21c2853ff2c86040786cd5521c3f71424755c110cf36fe2", size = 234020, upload-time = "2026-10-01T18:10:50.73Z" },
+]
+
+[[package]]
+name = "google-cloud-org-policy"
+version = "1.19.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "google-api-core", extra = ["grpc"] },
+    { name = "google-auth" },
+    { name = "grpcio" },
+    { name = "proto-plus" },
+    { name = "protobuf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/18/40/9a00a3ae19f7d8d3cbad014979b405b099ec8119993a9e412f56c8cab1e8/google_cloud_org_policy-1.19.0.tar.gz", hash = "sha256:56dd15ff736c8358d3c67c33ba26839b09c7a1e871d6b6b2da2cb1e1becd7224", size = 101031, upload-time = "2026-10-01T18:17:30.896Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/59/d7/5fa35f89a7f402d250112885e937db9b91749529df891d4023e9e845341e/google_cloud_org_policy-1.19.0-py3-none-any.whl", hash = "sha256:f4ac4946884c932f20f386a9c2b5394657bb7b9c1acaf782091773939925a8e5", size = 86451, upload-time = "2026-10-01T18:11:28.434Z" },
+]
+
+[[package]]
+name = "google-cloud-os-config"
+version = "1.26.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "google-api-core", extra = ["grpc"] },
+    { name = "google-auth" },
+    { name = "grpcio" },
+    { name = "proto-plus" },
+    { name = "protobuf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/10/5f/c7fdeb689380e2c67a1f480c70190b031fd5364316d83ea93549e9c92616/google_cloud_os_config-1.26.0.tar.gz", hash = "sha256:51f5a90115afb60ea84e0f0e4b938c4067cff15cafcd18a3e09bcb923c24a6d0", size = 303577, upload-time = "2026-10-01T18:17:31.982Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/0f/94/ea0e90ca558376d4fef97c95b0997be324f8e4a3fab9e29ef0179f65c405/google_cloud_os_config-1.26.0-py3-none-any.whl", hash = "sha256:6583622fc74149bfa2a800a3afc5f7ba024b1bc8ddcee02b7a8dc40ca2f9b03f", size = 265139, upload-time = "2026-10-01T18:11:29.847Z" },
 ]
 
 [[package]]
@@ -796,6 +861,7 @@ name = "orbee"
 version = "0.1.0.dev0"
 source = { editable = "." }
 dependencies = [
+    { name = "google-cloud-asset" },
     { name = "google-cloud-audit-log" },
     { name = "google-cloud-bigquery" },
     { name = "google-cloud-logging" },
@@ -814,6 +880,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "google-cloud-asset", specifier = ">=3.26" },
     { name = "google-cloud-audit-log", specifier = ">=0.3" },
     { name = "google-cloud-bigquery", specifier = ">=3.27" },
     { name = "google-cloud-logging", specifier = ">=3.11" },

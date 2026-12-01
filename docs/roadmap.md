@@ -30,10 +30,11 @@ spots.
 
 ## v0.3: access
 
+- [x] `orbee access`: every direct IAM binding under the parent (searchAllIamPolicies), filtered by
+      member, role and resource, with its risks (public, basic role to a person, external)
+- [ ] Inherited bindings and nested groups expanded (Policy Analyzer, Cloud Identity): "can X
+      access Y", through which group or parent
 - [ ] Cloud Asset Inventory export of IAM policies to BigQuery, with daily snapshots and diffs
-- [ ] `orbee iam who <identity>`: every binding of an identity, inherited ones included, nested
-      groups expanded through Cloud Identity
-- [ ] `orbee iam can-access <resource>`: who holds a binding on a resource
 - [x] `orbee doctor`: the permissions Orbee misses per source, and the commands that grant them
 
 Declared bindings only: IAM conditions are shown, not evaluated; deny policies and principal

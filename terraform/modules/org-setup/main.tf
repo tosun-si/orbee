@@ -87,10 +87,11 @@ resource "google_project_iam_member" "readers_job_user" {
   member  = each.value
 }
 
-# Reading at the source: list the projects under the parent and read their logs, inherited by
-# every project below it. The custom role holds only what Orbee reads: no write permission.
+# Reading at the source: list the projects under the parent, read their logs and the IAM
+# policies of everything below it (Cloud Asset Inventory), inherited by every project. The custom role holds only what Orbee reads: no write permission.
 locals {
   reader_permissions = [
+    "cloudasset.assets.searchAllIamPolicies",
     "logging.logEntries.list",
     "resourcemanager.folders.get",
     "resourcemanager.projects.get",
@@ -100,7 +101,7 @@ locals {
   use_custom_role      = var.parent_reader_access == "custom_role"
   parent_reader_roles = {
     custom_role      = ["organizations/${coalesce(local.role_organization_id, "unset")}/roles/${var.custom_role_id}"]
-    predefined_roles = ["roles/browser", "roles/logging.viewer"]
+    predefined_roles = ["roles/browser", "roles/logging.viewer", "roles/cloudasset.viewer"]
     none             = []
   }[var.parent_reader_access]
 
@@ -118,7 +119,7 @@ resource "google_organization_iam_custom_role" "reader" {
   org_id      = local.role_organization_id
   role_id     = var.custom_role_id
   title       = "Orbee Reader"
-  description = "Read-only: list the projects and folders, read their log entries."
+  description = "Read-only: list the projects and folders, read their log entries and IAM policies."
   permissions = local.reader_permissions
   stage       = "GA"
 

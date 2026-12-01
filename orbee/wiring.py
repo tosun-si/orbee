@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from functools import cache
 
 from orbee import service
+from orbee.core.access import AccessFilter, AccessReport
 from orbee.core.changes import ACTIVITY_TABLE, AuditSource, ChangeFilter, ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.errors import ConfigurationError
@@ -31,6 +32,7 @@ class Services:
     list_failures: Callable[[datetime, Iterable[str], int], FailuresReport]
     coverage: Callable[[datetime], CoverageReport]
     doctor: Callable[[Iterable[str]], DoctorReport]
+    list_access: Callable[[AccessFilter, int, bool], AccessReport]
 
 
 def gcp_services(settings: Settings, audit_source: AuditSource | None = None) -> Services:
@@ -98,7 +100,30 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
             bigquery.Client(project=settings.project),
         )
 
+    @cache
+    def iam_policy_source():
+        from google.cloud import asset_v1, resourcemanager_v3
+
+        from orbee.adapters.cloud_asset import CloudAssetIamPolicySource
+
+        # Cloud Asset needs a quota project with its API on: user credentials have none by default.
+        client = asset_v1.AssetServiceClient(client_options={"quota_project_id": settings.project})
+
+        def projects() -> list[tuple[str, str]]:
+            return [
+                (project.name.removeprefix("projects/"), project.project_id)
+                for project in projects_client().search_projects(query="")
+            ]
+
+        def organization_domain(parent: str) -> str | None:
+            if not parent.startswith("organizations/"):
+                return None
+            return resourcemanager_v3.OrganizationsClient().get_organization(name=parent).display_name
+
+        return CloudAssetIamPolicySource(client.search_all_iam_policies, projects, organization_domain)
+
     parent = parse_parent(settings.parent) if settings.parent else None
+    internal_domains = [domain.strip() for domain in (settings.internal_domains or "").split(",") if domain.strip()]
 
     def required_parent() -> str:
         if parent is None:
@@ -144,5 +169,14 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
             audit_table=f"{settings.project}.{settings.audit_dataset}.{ACTIVITY_TABLE}" if on_bigquery else None,
             checker=permission_checker(),
             clock=utc_now,
+        ),
+        list_access=lambda match, limit, risky_only: service.list_access(
+            required_parent(),
+            match,
+            limit,
+            risky_only,
+            source=iam_policy_source(),
+            clock=utc_now,
+            internal_domains=internal_domains,
         ),
     )

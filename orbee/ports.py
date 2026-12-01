@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
+from orbee.core.access import AccessFilter, Binding
 from orbee.core.changes import NO_FILTER, ChangeEvent, ChangeFilter
 from orbee.core.coverage import ProjectRef
 from orbee.core.failures import FailureRead
@@ -94,4 +95,21 @@ class PermissionChecker(Protocol):
         targets, `project.dataset.table` for the audit table. Raises SourceUnavailableError when
         the resource does not exist or the check fails.
         """
+        ...
+
+
+class IamPolicySource(Protocol):
+    """Reads the IAM policies of an organization or folder and everything below it. Read-only."""
+
+    @property
+    def description(self) -> str:
+        """Where the bindings come from, shown with every answer."""
+        ...
+
+    def search_bindings(self, parent: str, match: AccessFilter, limit: int) -> list[Binding]:
+        """At most `limit` bindings under `parent` matching `match`. Raises SourceUnavailableError."""
+        ...
+
+    def internal_domains(self, parent: str) -> frozenset[str]:
+        """The domains of the organization above `parent`; empty when they cannot be read."""
         ...

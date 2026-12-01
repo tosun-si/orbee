@@ -13,9 +13,10 @@ from enum import StrEnum
 
 CUSTOM_ROLE_ID = "orbeeReader"
 CUSTOM_ROLE_TITLE = "Orbee Reader"
-CUSTOM_ROLE_DESCRIPTION = "Read-only: list the projects and folders, read their log entries."
+CUSTOM_ROLE_DESCRIPTION = "Read-only: list the projects and folders, read their log entries and IAM policies."
 
 READER_PERMISSIONS = (
+    "cloudasset.assets.searchAllIamPolicies",
     "logging.logEntries.list",
     "resourcemanager.folders.get",
     "resourcemanager.projects.get",
@@ -24,6 +25,7 @@ READER_PERMISSIONS = (
 
 `resourcemanager.*.get` decides which projects and folders the searches return,
 `logging.logEntries.list` reads the logs; no `logging.views.access` is needed for the _Default bucket.
+`cloudasset.assets.searchAllIamPolicies` lists the IAM bindings of everything below the parent.
 """
 
 
@@ -52,9 +54,9 @@ REQUIREMENTS = {
     Target.PARENT: Requirement(
         Target.PARENT,
         READER_PERMISSIONS,
-        ("roles/browser", "roles/logging.viewer"),
-        ("changes", "coverage", "failures"),
-        "list the projects under the parent and read their logs",
+        ("roles/browser", "roles/logging.viewer", "roles/cloudasset.viewer"),
+        ("access", "changes", "coverage", "failures"),
+        "list the projects under the parent, read their logs and IAM policies",
     ),
     Target.PROJECT: Requirement(
         Target.PROJECT,
