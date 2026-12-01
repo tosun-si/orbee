@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import itertools
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from math import ceil
@@ -18,9 +18,8 @@ from typing import Any
 
 from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound, ResourceExhausted
 from google.cloud import logging
-from google.cloud.audit.audit_log_pb2 import AuditLog
-from google.protobuf.any_pb2 import Any as AnyProto
 
+from orbee.adapters._audit_log import audit_fields
 from orbee.adapters._errors import reason
 from orbee.core.changes import NO_FILTER, NOT_CHANGES, ChangeEvent, ChangeFilter
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
@@ -164,39 +163,16 @@ class CloudLoggingAuditEventSource:
 
 def to_change_event(entry: Any) -> ChangeEvent:
     """An Admin Activity entry (google.cloud.logging LogEntry, protoPayload as a dict) as a ChangeEvent."""
-    service, method, resource_name, actor = _audit_fields(entry.payload)
+    fields = audit_fields(entry.payload)
     return ChangeEvent(
         timestamp=entry.timestamp,
         container=_container(entry.log_name),
-        service=service or "unknown",
-        method=method or "unknown",
-        resource_name=resource_name or "",
-        actor=actor or None,
+        service=fields.service or "unknown",
+        method=fields.method or "unknown",
+        resource_name=fields.resource or "",
+        actor=fields.actor,
         log_entry_id=entry.insert_id,
     )
-
-
-def _audit_fields(payload: Any) -> tuple[str | None, str | None, str | None, str | None]:
-    """(service, method, resource, principal) of an AuditLog payload.
-
-    The client hands over a dict, or the raw `Any` when the AuditLog nests a request or response
-    of a type it cannot decode (an IAM CreateRole, for one): that one is unpacked as an AuditLog.
-    """
-    if isinstance(payload, AnyProto):
-        audit_log = AuditLog()
-        if not payload.Unpack(audit_log):
-            return None, None, None, None
-        return (
-            audit_log.service_name,
-            audit_log.method_name,
-            audit_log.resource_name,
-            audit_log.authentication_info.principal_email,
-        )
-    if not isinstance(payload, Mapping):
-        return None, None, None, None
-    authentication = payload.get("authenticationInfo")
-    actor = authentication.get("principalEmail") if isinstance(authentication, Mapping) else None
-    return payload.get("serviceName"), payload.get("methodName"), payload.get("resourceName"), actor
 
 
 def _container(log_name: str | None) -> str:

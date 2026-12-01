@@ -115,7 +115,8 @@ def failures(
     limit: Annotated[int, typer.Option(min=1, max=10000, help="Maximum error entries read per project.")] = 500,
     output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
 ) -> None:
-    """What failed: Cloud Run 5xx, container and application errors, job executions, Airflow (Composer) errors.
+    """What failed: Cloud Run 5xx, container and application errors, job executions, Airflow (Composer)
+    errors, BigQuery jobs.
 
     Exits with 3 when a project could not be read: its failures are unknown, not absent.
     """

@@ -1,8 +1,10 @@
-"""Workload errors read from Cloud Logging at the source, nothing copied: Cloud Run and Cloud Composer.
+"""Workload errors read from Cloud Logging at the source, nothing copied: Cloud Run, Cloud Composer, BigQuery.
 
-One call covers both products and a batch of projects. Cloud Run writes 5xx request logs at ERROR, and its
-container failures (crash, memory limit, startup probe) to `run.googleapis.com/varlog/system`;
+One call covers every product and a batch of projects. Cloud Run writes 5xx request logs at ERROR,
+and its container failures (crash, memory limit, startup probe) to `run.googleapis.com/varlog/system`;
 Composer writes every Airflow component, task logs labelled with the DAG, task, run and try.
+BigQuery writes a Data Access audit entry at ERROR for a job that fails (`jobservice.jobcompleted`)
+or is refused when submitted (`JobService.InsertJob`); these logs are on by default.
 Cloud Logging bills no read: the bound is the number of entries read (`limit`).
 """
 
@@ -18,12 +20,15 @@ from urllib.parse import unquote, urlsplit
 from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound
 from google.cloud import logging
 
+from orbee.adapters._audit_log import audit_fields
 from orbee.adapters._errors import reason
 from orbee.core.errors import SourceUnavailableError
 from orbee.core.failures import (
+    BIGQUERY,
     CLOUD_RUN,
     COMPOSER,
     Failure,
+    FailureKind,
     FailureRead,
     TaskRef,
     UnreachableProject,
@@ -35,6 +40,10 @@ COMPOSER_LOGS = ("airflow-worker", "airflow-scheduler", "airflow-triggerer", "ai
 _COMPOSER_RESOURCE = "cloud_composer_environment"
 _CLOUD_RUN_RESOURCES = ("cloud_run_revision", "cloud_run_job")
 _EXECUTION_LABEL = "run.googleapis.com/execution_name"
+_DATA_ACCESS_LOG = "cloudaudit.googleapis.com/data_access"
+_BIGQUERY_RESOURCES = ("bigquery_resource", "bigquery_project")
+_BIGQUERY_JOB_METHODS = ("jobservice.jobcompleted", "google.cloud.bigquery.v2.JobService.InsertJob")
+"""The entries of a failed job. `jobservice.getqueryresults` repeats each failure of a query: left out."""
 _MAX_PAGE_SIZE = 1000
 _LIST_PERMISSION = "logging.logEntries.list"
 
@@ -46,12 +55,15 @@ def build_failures_filter(since: datetime, until: datetime) -> str:
     """Logging query: errors of Cloud Run services and jobs, and of the Airflow components of Composer."""
     composer_logs = " OR ".join(f'log_id("{log}")' for log in COMPOSER_LOGS)
     cloud_run = " OR ".join(f'resource.type="{resource}"' for resource in _CLOUD_RUN_RESOURCES)
+    bigquery = " OR ".join(f'resource.type="{resource}"' for resource in _BIGQUERY_RESOURCES)
+    jobs = " OR ".join(f'protoPayload.methodName="{method}"' for method in _BIGQUERY_JOB_METHODS)
     return "\n".join(
         [
             "severity>=ERROR",
             f'timestamp>="{_rfc3339(since)}"',
             f'timestamp<"{_rfc3339(until)}"',
-            f'((resource.type="{_COMPOSER_RESOURCE}" AND ({composer_logs})) OR {cloud_run})',
+            f'((resource.type="{_COMPOSER_RESOURCE}" AND ({composer_logs})) OR {cloud_run}'
+            f' OR (log_id("{_DATA_ACCESS_LOG}") AND ({bigquery}) AND ({jobs})))',
         ]
     )
 
@@ -80,7 +92,10 @@ class CloudLoggingFailureSource:
 
     @property
     def description(self) -> str:
-        return "Cloud Logging (Cloud Run services and jobs; Cloud Composer Airflow components; severity >= ERROR)"
+        return (
+            "Cloud Logging (Cloud Run services and jobs; Cloud Composer Airflow components; "
+            "BigQuery jobs; severity >= ERROR)"
+        )
 
     def unreadable(self, projects: Sequence[str]) -> dict[str, str]:
         with ThreadPoolExecutor(max_workers=self._workers) as pool:
@@ -112,7 +127,7 @@ class CloudLoggingFailureSource:
         pending, kept, truncated = list(projects), [], []
         for round_number in range(1, self._max_rounds + 1):
             # One extra entry tells a complete read from a cut one.
-            failures = [to_failure(entry) for entry in self._read(pending, query, limit + 1)]
+            failures = [to_failure(entry) for entry in _one_per_job(self._read(pending, query, limit + 1))]
             if len(failures) <= limit:
                 return kept + failures, truncated
             if round_number == self._max_rounds or len(pending) == 1:
@@ -163,7 +178,46 @@ def to_failure(entry: Any) -> Failure:
     resource_type = entry.resource.type if entry.resource else ""
     if resource_type == _COMPOSER_RESOURCE:
         return _composer_failure(project, entry)
+    if resource_type in _BIGQUERY_RESOURCES:
+        return _bigquery_failure(project, entry)
     return _cloud_run_failure(project, entry)
+
+
+def _bigquery_failure(project: str, entry: Any) -> Failure:
+    fields = audit_fields(entry.payload)
+    return Failure(
+        timestamp=entry.timestamp,
+        project_id=project,
+        service=BIGQUERY,
+        workload=fields.actor or "unknown",
+        location="",
+        source_log=_log_id(entry.log_name),
+        kind=FailureKind.JOB,
+        message=fields.status_message or f"{fields.method or 'job'} failed (code {fields.status_code})",
+        log_entry_id=entry.insert_id,
+    )
+
+
+def _one_per_job(entries: list[Any]) -> list[Any]:
+    """A job can fail in both BigQuery audit formats (InsertJob and jobcompleted): keep its first entry."""
+    seen: set[str] = set()
+    kept = []
+    for entry in entries:
+        job = _bigquery_job(entry)
+        if job is not None:
+            if job in seen:
+                continue
+            seen.add(job)
+        kept.append(entry)
+    return kept
+
+
+def _bigquery_job(entry: Any) -> str | None:
+    """`projects/p/jobs/abc` of a BigQuery job entry, None for any other entry."""
+    if entry.resource is None or entry.resource.type not in _BIGQUERY_RESOURCES:
+        return None
+    resource = audit_fields(entry.payload).resource or ""
+    return resource if "/jobs/" in resource else None
 
 
 def _composer_failure(project: str, entry: Any) -> Failure:

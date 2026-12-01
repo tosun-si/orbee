@@ -1,4 +1,4 @@
-"""Workload failures, read from the workloads' own logs at the source: Cloud Run and Cloud Composer (Airflow)."""
+"""Workload failures, read from the workloads' own logs at the source: Cloud Run, Cloud Composer, BigQuery."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from orbee.core.scope import Scope
 
 COMPOSER = "composer"
 CLOUD_RUN = "cloud_run"
+BIGQUERY = "bigquery"
 
 _DAG_PROCESSOR_LOG = "airflow-dag-processor-manager"
 _DAG_IMPORT_MARKERS = ("Broken DAG", "Failed to import")
@@ -35,6 +36,8 @@ class FailureKind(StrEnum):
     """Cloud Run: the application logged an error."""
     JOB_EXECUTION = "job_execution"
     """Cloud Run: an error during a job execution."""
+    JOB = "job"
+    """BigQuery: a job failed while running, or was refused when submitted."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,10 +54,10 @@ class TaskRef:
 class Failure:
     """One error entry written by a workload.
 
-    `service` is the product (`composer`, `cloud_run`), `workload` the environment, service or
-    job name, `source_log` the log it was written to (`airflow-worker`,
-    `run.googleapis.com/requests`...). `task` is set for Airflow task entries, `execution` for
-    Cloud Run job entries, `http_status` for Cloud Run request entries.
+    `service` is the product (`composer`, `cloud_run`, `bigquery`), `workload` the environment,
+    service or job name (for BigQuery, the principal that ran the job), `source_log` the log it
+    was written to (`airflow-worker`, `run.googleapis.com/requests`...). `task` is set for Airflow
+    task entries, `execution` for Cloud Run job entries, `http_status` for Cloud Run request entries.
     """
 
     timestamp: datetime
@@ -84,7 +87,9 @@ class Failure:
 
     @property
     def subject(self) -> str:
-        """What failed, in a few words: `dag.task`, a job execution, `HTTP 503`, or the log."""
+        """What failed, in a few words: `dag.task`, a job execution, `HTTP 503`, a BigQuery job, or the log."""
+        if self.kind is FailureKind.JOB:
+            return "BigQuery job"
         if self.task is not None:
             return f"{self.task.dag_id}.{self.task.task_id}"
         if self.execution is not None:

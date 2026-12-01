@@ -27,7 +27,7 @@ from orbee.wiring import Services, gcp_services, utc_now
 
 INSTRUCTIONS = """\
 Orbee answers questions about a Google Cloud organization across its projects: what changed
-(Admin Activity audit logs), what failed (Cloud Run services and jobs, Cloud Composer / Airflow)
+(Admin Activity audit logs), what failed (Cloud Run services and jobs, Cloud Composer / Airflow, BigQuery jobs)
 which projects it can see (coverage) and which permissions it misses (doctor). It is read-only.
 
 When you report an answer:
@@ -100,7 +100,8 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         limit: Annotated[int, Field(ge=1, le=10000, description="Maximum error entries read per project.")] = 500,
     ) -> dict[str, Any]:
         """What failed: Cloud Run 5xx requests, container failures (crash, memory, startup), application
-        errors and job executions; Cloud Composer (Airflow) task, DAG import and scheduler errors.
+        errors and job executions; Cloud Composer (Airflow) task, DAG import and scheduler errors;
+        BigQuery jobs that failed or were refused, with the principal that ran them.
 
         Read at the source in Cloud Logging, project by project, and grouped per task run, job
         execution, HTTP status or recurring error. A project whose logs cannot be read is listed

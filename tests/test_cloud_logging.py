@@ -6,9 +6,12 @@ from typing import Any
 
 import pytest
 from google.api_core.exceptions import InternalServerError, NotFound, PermissionDenied
+from google.cloud.audit.audit_log_pb2 import AuditLog, AuthenticationInfo
+from google.protobuf.any_pb2 import Any as AnyProto
+from google.rpc.status_pb2 import Status
 
 from orbee.adapters.cloud_logging import COMPOSER_LOGS, CloudLoggingFailureSource, build_failures_filter, to_failure
-from orbee.core.failures import CLOUD_RUN, COMPOSER, FailureKind, TaskRef
+from orbee.core.failures import BIGQUERY, CLOUD_RUN, COMPOSER, FailureKind, TaskRef
 from tests.conftest import NOW
 
 
@@ -93,6 +96,16 @@ class TestBuildFailuresFilter:
         assert 'resource.type="cloud_run_job"' in query
         assert all(f'log_id("{log}")' in query for log in COMPOSER_LOGS)
 
+    def test_given_window_when_building_then_reads_failed_bigquery_jobs_without_their_result_reads(self) -> None:
+        # when
+        query = build_failures_filter(NOW - timedelta(hours=1), NOW)
+
+        # then
+        assert 'log_id("cloudaudit.googleapis.com/data_access")' in query
+        assert 'protoPayload.methodName="jobservice.jobcompleted"' in query
+        assert 'protoPayload.methodName="google.cloud.bigquery.v2.JobService.InsertJob"' in query
+        assert "getqueryresults" not in query
+
 
 class TestToComposerFailure:
     def test_given_task_log_entry_when_mapping_then_reads_dag_task_run_and_try_from_labels(self) -> None:
@@ -169,7 +182,67 @@ class TestToCloudRunFailure:
         assert failure.message == "KeyError: 'id'"
 
 
+def _job_entry(payload: Any, job: str = "abc", minutes_ago: int = 0):
+    entry = _entry("bigquery_resource", {}, "cloudaudit.googleapis.com%2Fdata_access", payload=payload)
+    entry.timestamp = NOW - timedelta(minutes=minutes_ago)
+    entry.insert_id = f"{job}-{minutes_ago}"
+    return entry
+
+
+def _refused_job(job: str = "abc") -> dict[str, Any]:
+    return {
+        "methodName": "google.cloud.bigquery.v2.JobService.InsertJob",
+        "resourceName": f"projects/solis-dev/jobs/{job}",
+        "authenticationInfo": {"principalEmail": "alice@example.com"},
+        "status": {"code": 3, "message": "Cannot query over table 't' without a filter over column(s) 'd'"},
+    }
+
+
+def _completed_job(job: str = "abc") -> AnyProto:
+    payload = AnyProto()
+    payload.Pack(
+        AuditLog(
+            method_name="jobservice.jobcompleted",
+            resource_name=f"projects/solis-dev/jobs/{job}",
+            authentication_info=AuthenticationInfo(principal_email="etl@solis-dev.iam.gserviceaccount.com"),
+            status=Status(code=11, message="Cannot add required fields to an existing schema. (field: r)"),
+        )
+    )
+    return payload
+
+
+class TestToBigQueryFailure:
+    def test_given_a_refused_job_when_mapping_then_reads_who_and_the_error(self) -> None:
+        # when
+        failure = to_failure(_job_entry(_refused_job()))
+
+        # then
+        assert (failure.service, failure.kind, failure.workload) == (BIGQUERY, FailureKind.JOB, "alice@example.com")
+        assert failure.headline == "Cannot query over table 't' without a filter over column(s) 'd'"
+        assert failure.subject == "BigQuery job"
+
+    def test_given_a_failed_job_the_client_could_not_decode_when_mapping_then_reads_its_status(self) -> None:
+        # when
+        failure = to_failure(_job_entry(_completed_job()))
+
+        # then
+        assert failure.workload == "etl@solis-dev.iam.gserviceaccount.com"
+        assert failure.message == "Cannot add required fields to an existing schema. (field: r)"
+
+
 class TestCloudLoggingFailureSource:
+    def test_given_a_job_in_both_audit_formats_when_reading_then_reports_it_once(self) -> None:
+        # given
+        entries = [_job_entry(_refused_job("abc"), "abc", 1), _job_entry(_completed_job("abc"), "abc", 2)]
+        entries.append(_job_entry(_completed_job("def"), "def", 3))
+        source = CloudLoggingFailureSource(_Client(entries), _iam())
+
+        # when
+        read = source.read_failures(["solis-dev"], NOW - timedelta(hours=1), NOW, limit=10)
+
+        # then
+        assert len(read.failures) == 2
+
     def test_given_projects_when_reading_then_reads_them_in_batches(self) -> None:
         # given
         client = _Client(_requests("a", 1) + _requests("b", 1) + _requests("c", 1))

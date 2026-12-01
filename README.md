@@ -14,7 +14,7 @@ Orbee is **read-only** and needs **no setup**: it reads the audit logs and the w
 Google already keeps in every project, and links every answer to its evidence in the Google
 Cloud console.
 
-> Status: pre-alpha. `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer), `orbee coverage` and
+> Status: pre-alpha. `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer, BigQuery), `orbee coverage` and
 > the MCP server work end to end; see [the roadmap](docs/roadmap.md).
 
 ## Quick start
@@ -91,7 +91,7 @@ The module also grants `reader_members` the **Orbee Reader** custom role on the 
 folder). Without `export_audit_logs` (the default), that role is all it creates: the access the
 default Cloud Logging source needs, see [Permissions](#permissions).
 
-### What failed: Cloud Run and Cloud Composer
+### What failed: Cloud Run, Cloud Composer and BigQuery
 
 ```bash
 orbee failures --since 12h                        # every active project under ORBEE_PARENT
@@ -106,7 +106,10 @@ keeps the `ERROR` entries of:
   limit, startup probe) and application errors grouped per error line;
 - **Cloud Run jobs**: errors grouped per execution;
 - **Cloud Composer**: Airflow task errors grouped per task run (every attempt), broken DAGs and
-  scheduler or triggerer errors.
+  scheduler or triggerer errors;
+- **BigQuery**: jobs that failed while running or were refused when submitted, grouped per error
+  and per principal, from the Data Access audit logs BigQuery writes by default. A job logged in
+  both audit formats is counted once.
 
 Access is checked first (testIamPermissions), then projects are read in batches of 50 per Cloud
 Logging call: an 84-project organization answers in about 30 seconds over 7 days. When one
