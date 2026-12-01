@@ -13,10 +13,10 @@ from functools import cache
 
 from orbee import service
 from orbee.core.access import AccessFilter, AccessReport
-from orbee.core.changes import ACTIVITY_TABLE, AuditSource, ChangeFilter, ChangesReport
+from orbee.core.changes import ACTIVITY_TABLE, AuditSource, ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.errors import ConfigurationError
-from orbee.core.failures import FailuresReport
+from orbee.core.failures import FailureFilter, FailuresReport
 from orbee.core.permissions import DoctorReport
 from orbee.core.scope import parse_parent
 from orbee.settings import Settings
@@ -28,8 +28,9 @@ def utc_now() -> datetime:
 
 @dataclass(frozen=True, slots=True)
 class Services:
-    list_changes: Callable[[datetime, Iterable[str], int, ChangeFilter], ChangesReport]
-    list_failures: Callable[[datetime, Iterable[str], int], FailuresReport]
+    list_changes: Callable[..., ChangesReport]
+    """(since, projects, limit, match, until=None)"""
+    list_failures: Callable[[datetime, Iterable[str], int, FailureFilter], FailuresReport]
     coverage: Callable[[datetime], CoverageReport]
     doctor: Callable[[Iterable[str]], DoctorReport]
     list_access: Callable[[AccessFilter, int, bool], AccessReport]
@@ -134,21 +135,23 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
 
     return Services(
         # The BigQuery table covers the whole parent in one query; Cloud Logging is read project by project.
-        list_changes=lambda since, projects, limit, match: service.list_changes(
+        list_changes=lambda since, projects, limit, match, until=None: service.list_changes(
             since,
             projects,
             limit,
             match=match,
+            until=until,
             source=audit_event_source(),
             clock=utc_now,
             directory=project_directory() if parent and not on_bigquery else None,
             parent=parent,
             logs=None if on_bigquery else failure_source(),
         ),
-        list_failures=lambda since, projects, limit: service.list_failures(
+        list_failures=lambda since, projects, limit, match: service.list_failures(
             since,
             projects,
             limit,
+            match=match,
             source=failure_source(),
             clock=utc_now,
             directory=project_directory() if parent else None,

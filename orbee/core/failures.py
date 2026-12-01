@@ -148,6 +148,33 @@ class FailureRead:
 
 
 @dataclass(frozen=True, slots=True)
+class FailureFilter:
+    """Narrows the failures to one product, one kind, and workloads whose name contains a text (any case)."""
+
+    service: str | None = None
+    kind: FailureKind | None = None
+    workload: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.service is not None and self.service not in (COMPOSER, CLOUD_RUN, BIGQUERY):
+            raise InvalidFailureError(
+                f"unknown service {self.service!r}: expected {COMPOSER}, {CLOUD_RUN} or {BIGQUERY}"
+            )
+        if self.workload is not None and not self.workload.strip():
+            raise InvalidFailureError("the workload filter must not be blank")
+
+    def matches(self, failure: Failure) -> bool:
+        return (
+            (self.service is None or failure.service == self.service)
+            and (self.kind is None or failure.kind is self.kind)
+            and (self.workload is None or self.workload.lower() in failure.workload.lower())
+        )
+
+
+NO_FAILURE_FILTER = FailureFilter()
+
+
+@dataclass(frozen=True, slots=True)
 class FailuresReport:
     """Failures plus what is needed to interpret them: source, scope, freshness, blind spots, completeness.
 
@@ -162,6 +189,7 @@ class FailuresReport:
     unreachable: tuple[UnreachableProject, ...]
     truncated_projects: tuple[str, ...]
     discovered_under: str | None = None
+    match: FailureFilter = NO_FAILURE_FILTER
 
     @property
     def complete(self) -> bool:

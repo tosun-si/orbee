@@ -436,3 +436,18 @@ class TestListChangesFiltered:
         # then
         assert [change.method for change in report.changes] == ["UpdateProject"]
         assert report.match == match
+
+
+class TestListChangesBeforeAFailure:
+    def test_given_an_end_when_listing_then_reads_only_the_window_before_it(self) -> None:
+        # given
+        source = FakeAuditEventSource([make_event(10), make_event(70), make_event(200)])
+
+        # when
+        report = service.list_changes(
+            NOW - timedelta(minutes=120), source=source, clock=_clock, until=NOW - timedelta(minutes=60)
+        )
+
+        # then
+        assert [change.log_entry_id for change in report.changes] == ["entry-solis-dev-70"]
+        assert (report.scope.until, report.collected_at) == (NOW - timedelta(minutes=60), NOW)

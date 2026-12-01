@@ -13,6 +13,7 @@ from orbee.core import window
 from orbee.core.access import AccessFilter
 from orbee.core.changes import AuditSource, ChangeFilter
 from orbee.core.errors import InvalidWindowError, OrbeeError
+from orbee.core.failures import FailureFilter, FailureKind
 from orbee.settings import load_settings
 from orbee.wiring import Services, gcp_services
 
@@ -114,6 +115,13 @@ def failures(
     ] = None,
     since: Annotated[str, typer.Option(help="Look-back window: 30m, 24h, 7d.")] = "24h",
     limit: Annotated[int, typer.Option(min=1, max=10000, help="Maximum error entries read per project.")] = 500,
+    service: Annotated[str | None, typer.Option(help="Only this product: cloud_run, bigquery or composer.")] = None,
+    kind: Annotated[
+        FailureKind | None, typer.Option(help="Only this kind, e.g. request (5xx), container, job.")
+    ] = None,
+    workload: Annotated[
+        str | None, typer.Option(help="Only workloads (service, job, environment, principal) containing this text.")
+    ] = None,
     output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
 ) -> None:
     """What failed: Cloud Run 5xx, container and application errors, job executions, Airflow (Composer)
@@ -123,7 +131,8 @@ def failures(
     """
     window = parse_window(since)
     try:
-        report = services().list_failures(datetime.now(UTC) - window, project or (), limit)
+        match = FailureFilter(service=service, kind=kind, workload=workload)
+        report = services().list_failures(datetime.now(UTC) - window, project or (), limit, match)
     except OrbeeError as exc:
         _fail(exc)
 

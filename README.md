@@ -97,6 +97,7 @@ default Cloud Logging source needs, see [Permissions](#permissions).
 orbee failures --since 12h                        # every active project under ORBEE_PARENT
 orbee failures -p solis-dev -p solis-prd --since 24h
 orbee failures -p solis-prd -o json               # with a Logs Explorer link to each failure
+orbee failures --since 7d --service cloud_run --kind request   # 5xx only
 ```
 
 Failures are read at the source, in Cloud Logging, project by project: nothing is copied. Orbee
@@ -191,7 +192,11 @@ off: the role and its bindings, nothing else).
 ## MCP server
 
 `orbee mcp` serves the same questions as read-only MCP tools over stdio: `list_changes`,
-`list_failures`, `list_access`, `coverage` and `doctor`, with the same `source` choice as `--source`. They return the same payloads as `-o json`, and the server instructions tell
+`list_failures`, `list_access`, `coverage` and `doctor`, with the same `source` choice as `--source`. Their
+answers are sized for an agent's context: `list_failures` returns a summary per project and kind
+then the 50 most recent groups with their first line (`detail` for full messages), and
+`list_changes` takes an end (`until`) so an agent asks what changed in the hour before a failure,
+not over the week. They return the same payloads as `-o json`, and the server instructions tell
 the agent to keep the answer contract: state source, scope, window and collection time, treat
 unreachable projects as unknown, and present a change near a failure as a hypothesis.
 

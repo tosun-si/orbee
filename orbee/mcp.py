@@ -8,10 +8,10 @@ collection time, completeness) with every fact.
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import cache
 from importlib.metadata import version
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -22,6 +22,7 @@ from orbee import payloads
 from orbee.core.access import AccessFilter
 from orbee.core.changes import AuditSource, ChangeFilter
 from orbee.core.errors import OrbeeError
+from orbee.core.failures import FailureFilter, FailureKind
 from orbee.core.window import parse_window
 from orbee.settings import load_settings
 from orbee.wiring import Services, gcp_services, utc_now
@@ -64,7 +65,14 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
             list[str] | None,
             Field(description="Project IDs; empty means the configured organization or folder and its projects."),
         ] = None,
-        limit: Annotated[int, Field(ge=1, le=5000, description="Maximum number of changes returned.")] = 200,
+        limit: Annotated[int, Field(ge=1, le=500, description="Maximum number of changes returned.")] = 100,
+        until: Annotated[
+            datetime | None,
+            Field(
+                description="End of the window, ISO 8601 (2026-11-27T22:30:00Z); default now. The window is "
+                "[until - since, until): until a failure's first_seen and since 1h gives what changed just before it."
+            ),
+        ] = None,
         method: Annotated[
             str | None,
             Field(description="Only methods containing this text (any case): UpdateProject, SetIamPolicy..."),
@@ -84,13 +92,24 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         its changes are unknown, not absent. To answer "who changed X", narrow with method, resource
         or actor and widen the window (up to 400d): the filter applies before the limit. A long
         window across the organization takes up to half a minute; naming the projects is faster.
+
+        To find what changed before a failure, ask per failure, not per week: until its first_seen,
+        since 1h, its project, and resource set to the workload name. `summary` counts the changes
+        returned per place and method.
         """
+        if until is not None and until.tzinfo is None:
+            until = until.replace(tzinfo=UTC)  # a time without offset is read as UTC, like every answer
+        end = until or clock()
         report = _answer(
             lambda: services(audit_source=source).list_changes(
-                _since(since, clock), projects or (), limit, ChangeFilter(method=method, resource=resource, actor=actor)
+                end - parse_window(since),
+                projects or (),
+                limit,
+                ChangeFilter(method=method, resource=resource, actor=actor),
+                until=until,
             )
         )
-        return payloads.changes(report)
+        return payloads.changes(report, compact=True)
 
     @server.tool(annotations=_READ_ONLY, structured_output=True)
     def list_failures(
@@ -99,6 +118,21 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
             Field(description="Project IDs; empty means every active project under the configured organization."),
         ] = None,
         since: Window = "24h",
+        service: Annotated[
+            Literal["cloud_run", "bigquery", "composer"] | None, Field(description="Only this product.")
+        ] = None,
+        kind: Annotated[
+            FailureKind | None,
+            Field(description="Only this kind: request (5xx), container, application, job_execution, job, task..."),
+        ] = None,
+        workload: Annotated[
+            str | None,
+            Field(description="Only workloads containing this text: a service, job, environment, principal."),
+        ] = None,
+        max_groups: Annotated[int, Field(ge=1, le=1000, description="Most recent failure groups returned.")] = 50,
+        detail: Annotated[
+            bool, Field(description="Full messages (tracebacks) instead of the first line of each failure.")
+        ] = False,
         limit: Annotated[int, Field(ge=1, le=10000, description="Maximum error entries read per project.")] = 500,
     ) -> dict[str, Any]:
         """What failed: Cloud Run 5xx requests, container failures (crash, memory, startup), application
@@ -108,9 +142,20 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         Read at the source in Cloud Logging, project by project, and grouped per task run, job
         execution, HTTP status or recurring error. A project whose logs cannot be read is listed
         in `unreachable`: its failures are unknown, not absent.
+
+        `summary` counts every group per project, product and kind: read it first, then narrow with
+        projects, service, kind or workload rather than raising max_groups. `groups_total` against
+        `groups_shown` tells how many groups were left out.
         """
-        report = _answer(lambda: services().list_failures(_since(since, clock), projects or (), limit))
-        return payloads.failures(report)
+        report = _answer(
+            lambda: services().list_failures(
+                _since(since, clock),
+                projects or (),
+                limit,
+                FailureFilter(service=service, kind=kind, workload=workload),
+            )
+        )
+        return payloads.failures(report, detail=detail, max_groups=max_groups)
 
     @server.tool(annotations=_READ_ONLY, structured_output=True)
     def coverage(since: Window = "7d", source: Source = None) -> dict[str, Any]:

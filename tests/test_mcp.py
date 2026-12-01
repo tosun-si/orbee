@@ -81,6 +81,22 @@ class TestListChangesTool:
         assert result.is_error is False
         assert requested == [AuditSource.BIGQUERY]
 
+    def test_given_an_end_and_a_window_when_calling_then_returns_compact_changes_before_it(self) -> None:
+        # given
+        source = FakeAuditEventSource([make_event(10, now=NOW), make_event(70, now=NOW)])
+        until = (NOW - timedelta(minutes=60)).replace(tzinfo=None).isoformat()
+
+        # when
+        result = _call("list_changes", {"since": "30m", "until": until}, source=source)
+
+        # then
+        assert result.is_error is False
+        payload = result.structured_content
+        [change] = payload["changes"]
+        assert change["timestamp"] == (NOW - timedelta(minutes=70)).isoformat()
+        assert "log_entry_id" not in change and "service" not in change
+        assert payload["summary"] == [{"where": "solis-dev", "method": change["method"], "changes": 1}]
+
     def test_given_invalid_window_when_calling_then_returns_a_tool_error(self) -> None:
         # when
         result = _call("list_changes", {"since": "2w"})

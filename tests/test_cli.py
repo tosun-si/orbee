@@ -40,11 +40,11 @@ def _fake_services(
     audit, failures = source or FakeAuditEventSource(), failure_source or FakeFailureSource()
     parent = PARENT if directory else None
     return Services(
-        list_changes=lambda since, projects, limit, match: service.list_changes(
-            since, projects, limit, source=audit, clock=utc_now, logs=failures, match=match
+        list_changes=lambda since, projects, limit, match, until=None: service.list_changes(
+            since, projects, limit, source=audit, clock=utc_now, logs=failures, match=match, until=until
         ),
-        list_failures=lambda since, projects, limit: service.list_failures(
-            since, projects, limit, source=failures, clock=utc_now, directory=directory, parent=parent
+        list_failures=lambda since, projects, limit, match: service.list_failures(
+            since, projects, limit, source=failures, clock=utc_now, directory=directory, parent=parent, match=match
         ),
         coverage=lambda since: service.coverage(
             PARENT, since, directory=directory or FakeProjectDirectory(), audit=audit, logs=failures, clock=utc_now

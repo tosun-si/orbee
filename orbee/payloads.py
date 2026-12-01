@@ -16,7 +16,8 @@ from orbee.core.failures import FailureGroup, FailuresReport
 from orbee.core.permissions import DoctorReport, grant_commands
 
 
-def changes(report: ChangesReport) -> dict[str, Any]:
+def changes(report: ChangesReport, *, compact: bool = False) -> dict[str, Any]:
+    """`compact` drops what the evidence link and the project already say: container, service, entry ID."""
     payload: dict[str, Any] = {
         "source": report.source,
         "projects": sorted(report.scope.projects),
@@ -28,13 +29,24 @@ def changes(report: ChangesReport) -> dict[str, Any]:
         "complete": report.complete,
         "truncated": report.truncated,
         "unreachable": [{"project_id": item.project_id, "reason": item.reason} for item in report.unreachable],
-        "changes": [_change_json(change) for change in report.changes],
+        "summary": _changes_summary(report),
+        "changes": [_change_json(change, compact=compact) for change in report.changes],
     }
     return payload
 
 
-def _change_json(change: ChangeEvent) -> dict[str, str | None]:
-    return {
+def _changes_summary(report: ChangesReport) -> list[dict[str, Any]]:
+    """Changes per place and method among those returned, most first: where the activity is."""
+    counts: dict[tuple[str, str], int] = {}
+    for change in report.changes:
+        key = (change.project_id or change.container, change.method)
+        counts[key] = counts.get(key, 0) + 1
+    rows = [{"where": where, "method": method, "changes": count} for (where, method), count in counts.items()]
+    return sorted(rows, key=lambda row: row["changes"], reverse=True)
+
+
+def _change_json(change: ChangeEvent, *, compact: bool = False) -> dict[str, str | None]:
+    fields = {
         "timestamp": change.timestamp.isoformat(),
         "container": change.container,
         "project_id": change.project_id,
@@ -45,28 +57,58 @@ def _change_json(change: ChangeEvent) -> dict[str, str | None]:
         "log_entry_id": change.log_entry_id,
         "evidence_url": log_entry_url(change),
     }
+    if compact:
+        for name in ("service", "log_entry_id"):
+            del fields[name]
+        if change.project_id is not None:
+            del fields["container"]
+    return fields
 
 
-def failures(report: FailuresReport) -> dict[str, Any]:
+def failures(report: FailuresReport, *, detail: bool = True, max_groups: int | None = None) -> dict[str, Any]:
+    """`detail=False` keeps the headline of each group, not its full message (tracebacks), and drops
+    empty fields; `max_groups` keeps the most recent groups. The summary always counts every group.
+    """
+    groups = report.groups if max_groups is None else report.groups[:max_groups]
     payload: dict[str, Any] = {
         "source": report.source,
         "projects": sorted(report.scope.projects),
         "discovered_under": report.discovered_under,
+        "filter": {"service": report.match.service, "kind": report.match.kind, "workload": report.match.workload},
         "since": report.scope.since.isoformat(),
         "until": report.scope.until.isoformat(),
         "collected_at": report.collected_at.isoformat(),
         "complete": report.complete,
         "unreachable": [{"project_id": item.project_id, "reason": item.reason} for item in report.unreachable],
         "truncated_projects": list(report.truncated_projects),
-        "failures": [_group_json(group) for group in report.groups],
+        "summary": _failures_summary(report),
+        "groups_total": len(report.groups),
+        "groups_shown": len(groups),
+        "failures": [_group_json(group, detail=detail) for group in groups],
     }
     return payload
 
 
-def _group_json(group: FailureGroup) -> dict[str, object]:
+def _failures_summary(report: FailuresReport) -> list[dict[str, Any]]:
+    """Groups and entries per project, product and kind, most entries first: the map before the details."""
+    counts: dict[tuple[str, str, str], list[int]] = {}
+    for group in report.groups:
+        failure = group.latest
+        key = (failure.project_id, failure.service, str(failure.kind))
+        bucket = counts.setdefault(key, [0, 0])
+        bucket[0] += 1
+        bucket[1] += group.count
+    rows = [
+        {"project_id": project, "service": product, "kind": kind, "groups": groups, "entries": entries}
+        for (project, product, kind), (groups, entries) in counts.items()
+    ]
+    return sorted(rows, key=lambda row: row["entries"], reverse=True)
+
+
+def _group_json(group: FailureGroup, *, detail: bool = True) -> dict[str, object]:
     failure = group.latest
     task = failure.task
-    return {
+    fields: dict[str, object] = {
         "kind": failure.kind,
         "project_id": failure.project_id,
         "service": failure.service,
@@ -88,6 +130,10 @@ def _group_json(group: FailureGroup) -> dict[str, object]:
         "log_entry_id": failure.log_entry_id,
         "evidence_url": entry_url(failure.project_id, failure.log_entry_id, failure.timestamp),
     }
+    if detail:
+        return fields
+    del fields["message"]
+    return {name: value for name, value in fields.items() if value is not None and value != ""}
 
 
 def coverage(report: CoverageReport) -> dict[str, Any]:

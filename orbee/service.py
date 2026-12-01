@@ -14,7 +14,13 @@ from orbee.core.access import AccessFilter, AccessReport, Grant, risks
 from orbee.core.changes import NO_FILTER, ChangeFilter, ChangesReport
 from orbee.core.coverage import CoverageReport, build_coverage
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
-from orbee.core.failures import FailuresReport, UnreachableProject, group_failures
+from orbee.core.failures import (
+    NO_FAILURE_FILTER,
+    FailureFilter,
+    FailuresReport,
+    UnreachableProject,
+    group_failures,
+)
 from orbee.core.permissions import REQUIREMENTS, Check, DoctorReport, Target, evaluate
 from orbee.core.scope import Scope
 from orbee.ports import AuditEventSource, FailureSource, IamPolicySource, PermissionChecker, ProjectDirectory
@@ -31,6 +37,7 @@ def list_changes(
     parent: str | None = None,
     logs: FailureSource | None = None,
     match: ChangeFilter = NO_FILTER,
+    until: datetime | None = None,
 ) -> ChangesReport:
     """What changed on the platform from `since` until now, most recent first.
 
@@ -52,13 +59,15 @@ def list_changes(
     if named and len(unreachable) == len(named):
         raise SourceUnavailableError("; ".join(f"{project}: {why}" for project, why in sorted(unreachable.items())))
     collected_at = clock()
-    scope = Scope(since=since, until=collected_at, projects=named - unreachable.keys())
+    # A window may end before now: the changes just before a failure, not the week since.
+    end = min(until, collected_at) if until is not None else collected_at
+    scope = Scope(since=since, until=end, projects=named - unreachable.keys())
     # One extra row tells a complete answer from a cut one.
     found = source.list_changes(scope, limit=limit + 1, parent=discovered_under, match=match)
     events = sorted(found, key=attrgetter("timestamp"), reverse=True)
     return ChangesReport(
         source=source.description,
-        scope=Scope(since=since, until=collected_at, projects=named),
+        scope=Scope(since=since, until=end, projects=named),
         collected_at=collected_at,
         changes=tuple(events[:limit]),
         truncated=len(events) > limit,
@@ -77,6 +86,7 @@ def list_failures(
     clock: Callable[[], datetime],
     directory: ProjectDirectory | None = None,
     parent: str | None = None,
+    match: FailureFilter = NO_FAILURE_FILTER,
 ) -> FailuresReport:
     """What failed in the projects from `since` until now, grouped per task run, job execution or error.
 
@@ -105,10 +115,11 @@ def list_failures(
         source=source.description,
         scope=scope,
         collected_at=collected_at,
-        groups=group_failures(read.failures),
+        groups=group_failures(failure for failure in read.failures if match.matches(failure)),
         unreachable=read.unreachable,
         truncated_projects=read.truncated_projects,
         discovered_under=discovered_under,
+        match=match,
     )
 
 
