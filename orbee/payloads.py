@@ -6,6 +6,7 @@ collection time and completeness, next to the facts and their evidence links.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from orbee.core.access import AccessReport
@@ -13,6 +14,7 @@ from orbee.core.changes import ChangeEvent, ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.evidence import entry_url, iam_page_url, log_entry_url
 from orbee.core.failures import FailureGroup, FailuresReport
+from orbee.core.incident import IncidentReport, Lead, LeadStrength
 from orbee.core.permissions import DoctorReport, grant_commands
 
 
@@ -208,3 +210,138 @@ def access(report: AccessReport) -> dict[str, Any]:
         ],
     }
     return payload
+
+
+NOT_CHECKED = (
+    "changes outside the project: Shared VPC host, organization or folder IAM, secrets or databases of other projects",
+    "metrics: latency, CPU, memory, instance count",
+)
+
+
+def incident(
+    report: IncidentReport, *, max_leads: int = 10, max_groups: int = 20, max_timeline: int = 40
+) -> dict[str, Any]:
+    """One incident for an agent: the failures, the ranked leads, a merged timeline and the access
+    context, with the sources, windows and what was not checked. Leads are hypotheses, ranked by a rule.
+    """
+    failures_report, changes_report = report.failures, report.changes
+    first, last = report.first_failure, report.last_failure
+    groups = report.episode.groups if report.episode else ()
+    ranked = [lead for lead in report.leads if lead.strength in (LeadStrength.STRONG, LeadStrength.POSSIBLE)]
+    excluded = [lead for lead in report.leads if lead.strength is LeadStrength.EXCLUDED]
+    leads = ranked[:max_leads] + excluded[:3]
+    counts = {str(strength): sum(1 for lead in report.leads if lead.strength is strength) for strength in LeadStrength}
+    payload: dict[str, Any] = {
+        "project": report.project,
+        "workload": report.workload,
+        "sources": [failures_report.source] + ([changes_report.source] if changes_report else []),
+        "failures_since": failures_report.scope.since.isoformat(),
+        "changes_since": changes_report.scope.since.isoformat() if changes_report else None,
+        "until": failures_report.scope.until.isoformat(),
+        "collected_at": failures_report.collected_at.isoformat(),
+        "complete": report.complete,
+        "unreachable": [{"project_id": item.project_id, "reason": item.reason} for item in failures_report.unreachable],
+        "failures_truncated": bool(failures_report.truncated_projects),
+        "changes_truncated": bool(changes_report and changes_report.truncated),
+        "first_failure": first.isoformat() if first else None,
+        "start_uncertain": report.start_uncertain,
+        "last_failure": last.isoformat() if last else None,
+        "episodes": [
+            {
+                "start": episode.start.isoformat(),
+                "end": episode.end.isoformat(),
+                "groups": len(episode.groups),
+                "entries": sum(group.count for group in episode.groups),
+                "investigated": episode is report.episode,
+                "top_lead": _top_lead(leads_of_episode),
+            }
+            for episode, leads_of_episode in zip(
+                report.episodes, report.episode_leads or ((),) * len(report.episodes), strict=True
+            )
+        ],
+        "failures": [_group_json(group, detail=False) for group in groups[:max_groups]],
+        "failure_groups_total": len(groups),
+        "lead_rule": "failures more than 30 min apart are separate episodes; each has its top_lead, the latest (or "
+        "the one at `at`) is detailed. Changes are read from lookback before its start to 15 min after, "
+        "one lead per resource. "
+        "strong: changes a failing workload <= 15 min before the start; possible: changes it earlier, changes "
+        "another workload of the project <= 15 min before, or a cross-cutting change of the project (IAM, secret, "
+        "network, database, API); excluded: after the start (shown: 3 closest). start_uncertain: the failures were "
+        "cut, the episode may have started earlier, so changes are read from the start of the window. "
+        "Leads are hypotheses to check, never causes.",
+        "lead_counts": counts,
+        "leads": [
+            {
+                "strength": str(lead.strength),
+                "kind": str(lead.kind),
+                "reason": lead.reason,
+                "seconds_before_first_failure": round(lead.seconds_before),
+                "changes_to_this_resource": lead.changes,
+                "methods": list(lead.methods),
+                **_change_json(lead.change, compact=True),
+            }
+            for lead in leads
+        ],
+        "timeline": _timeline(report, max_timeline),
+        "access": None
+        if report.access is None
+        else [
+            {
+                "member": grant.binding.member,
+                "role": grant.binding.role,
+                "resource": grant.binding.resource,
+                "risks": [str(risk) for risk in grant.risks],
+            }
+            for grant in report.access
+        ],
+        "access_error": report.access_error,
+        "not_checked": list(NOT_CHECKED),
+    }
+    if report.episode is None:
+        payload["note"] = (
+            "no failure in the window for the projects read: no change was read, there is no incident to explain"
+        )
+    return payload
+
+
+def _top_lead(leads: tuple[Lead, ...]) -> dict[str, Any] | None:
+    """The strongest lead of an episode, when strong or possible: enough to choose which one to detail."""
+    best = next((lead for lead in leads if lead.strength in (LeadStrength.STRONG, LeadStrength.POSSIBLE)), None)
+    if best is None:
+        return None
+    return {
+        "strength": str(best.strength),
+        "kind": str(best.kind),
+        "reason": best.reason,
+        **_change_json(best.change, compact=True),
+    }
+
+
+def _timeline(report: IncidentReport, limit: int) -> list[dict[str, Any]]:
+    """Changes and failure starts in time order; the ones closest to the first failure when cut."""
+    strengths = {lead.change.log_entry_id: str(lead.strength) for lead in report.leads}
+    events: list[dict[str, Any]] = [
+        {
+            "at": group.first_seen.isoformat(),
+            "type": "failure_start",
+            "what": f"{group.latest.workload}: {group.latest.kind} {group.latest.subject}, {group.count} entries "
+            f"until {group.last_seen.isoformat()}",
+            "detail": group.latest.headline[:200],
+        }
+        for group in (report.episode.groups if report.episode else ())
+    ]
+    for change in report.changes.changes if report.changes else ():
+        events.append(
+            {
+                "at": change.timestamp.isoformat(),
+                "type": "change",
+                "what": f"{change.method} {change.resource_name}",
+                "who": change.actor,
+                "lead": strengths.get(change.log_entry_id),
+            }
+        )
+    first = report.first_failure
+    if len(events) > limit and first is not None:
+        events = sorted(events, key=lambda event: abs((datetime.fromisoformat(event["at"]) - first).total_seconds()))
+        events = events[:limit]
+    return sorted(events, key=lambda event: event["at"])

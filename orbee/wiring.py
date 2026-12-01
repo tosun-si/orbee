@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import cache
 
 from orbee import service
@@ -17,6 +17,7 @@ from orbee.core.changes import ACTIVITY_TABLE, AuditSource, ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.errors import ConfigurationError
 from orbee.core.failures import FailureFilter, FailuresReport
+from orbee.core.incident import IncidentReport
 from orbee.core.permissions import DoctorReport
 from orbee.core.scope import parse_parent
 from orbee.settings import Settings
@@ -34,6 +35,8 @@ class Services:
     coverage: Callable[[datetime], CoverageReport]
     doctor: Callable[[Iterable[str]], DoctorReport]
     list_access: Callable[[AccessFilter, int, bool], AccessReport]
+    investigate_incident: Callable[..., IncidentReport]
+    """(project, since, workload=None, lookback=timedelta(hours=1), at=None)"""
 
 
 def gcp_services(settings: Settings, audit_source: AuditSource | None = None) -> Services:
@@ -181,5 +184,20 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
             source=iam_policy_source(),
             clock=utc_now,
             internal_domains=internal_domains,
+        ),
+        investigate_incident=lambda project, since, workload=None, lookback=timedelta(hours=1), at=None: (
+            service.investigate_incident(
+                project,
+                since,
+                workload,
+                lookback,
+                at,
+                failure_source=failure_source(),
+                audit=audit_event_source(),
+                clock=utc_now,
+                iam=iam_policy_source() if parent else None,
+                parent=parent,
+                logs=None if on_bigquery else failure_source(),
+            )
         ),
     )

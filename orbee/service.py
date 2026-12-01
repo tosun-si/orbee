@@ -7,7 +7,7 @@ GCP adapters. Rules stay in orbee.core, reads go through the ports.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from operator import attrgetter
 
 from orbee.core.access import AccessFilter, AccessReport, Grant, risks
@@ -16,11 +16,13 @@ from orbee.core.coverage import CoverageReport, build_coverage
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
 from orbee.core.failures import (
     NO_FAILURE_FILTER,
+    Failure,
     FailureFilter,
     FailuresReport,
     UnreachableProject,
     group_failures,
 )
+from orbee.core.incident import AFTER_START, IncidentReport, pick_episode, rank_leads, split_episodes
 from orbee.core.permissions import REQUIREMENTS, Check, DoctorReport, Target, evaluate
 from orbee.core.scope import Scope
 from orbee.ports import AuditEventSource, FailureSource, IamPolicySource, PermissionChecker, ProjectDirectory
@@ -106,21 +108,37 @@ def list_failures(
         if not named:
             raise InvalidScopeError(f"no active project found under {parent}")
         discovered_under = parent
+    report, _ = _read_failures(since, named, limit, source, clock, match, discovered_under)
+    return report
+
+
+def _read_failures(
+    since: datetime,
+    projects: frozenset[str],
+    limit: int,
+    source: FailureSource,
+    clock: Callable[[], datetime],
+    match: FailureFilter,
+    discovered_under: str | None = None,
+) -> tuple[FailuresReport, tuple[Failure, ...]]:
+    """The report and the matching entries themselves, for the operations that need their exact times."""
     collected_at = clock()
-    scope = Scope(since=since, until=collected_at, projects=named)
+    scope = Scope(since=since, until=collected_at, projects=projects)
     read = source.read_failures(sorted(scope.projects), scope.since, scope.until, limit)
     if len(read.unreachable) == len(scope.projects):
         raise SourceUnavailableError("; ".join(f"{item.project_id}: {item.reason}" for item in read.unreachable))
-    return FailuresReport(
+    entries = tuple(failure for failure in read.failures if match.matches(failure))
+    report = FailuresReport(
         source=source.description,
         scope=scope,
         collected_at=collected_at,
-        groups=group_failures(failure for failure in read.failures if match.matches(failure)),
+        groups=group_failures(entries),
         unreachable=read.unreachable,
         truncated_projects=read.truncated_projects,
         discovered_under=discovered_under,
         match=match,
     )
+    return report, entries
 
 
 def coverage(
@@ -236,3 +254,84 @@ def list_access(
         internal_domains=domains,
         risky_only=risky_only,
     )
+
+
+def investigate_incident(
+    project: str,
+    since: datetime,
+    workload: str | None = None,
+    lookback: timedelta = timedelta(hours=1),
+    at: datetime | None = None,
+    *,
+    failure_source: FailureSource,
+    audit: AuditEventSource,
+    clock: Callable[[], datetime],
+    iam: IamPolicySource | None = None,
+    parent: str | None = None,
+    logs: FailureSource | None = None,
+    failure_limit: int = 2000,
+    change_limit: int = 1000,
+) -> IncidentReport:
+    """One incident of `project` (or one workload): its failures, the changes from `lookback` before
+    its start to shortly after, and the changes ranked as leads by a stated rule.
+
+    The failures since `since` are split into episodes; every episode gets its leads from one read
+    of the changes, and the latest (or the one at `at`) is detailed. Without any failure, no change
+    is read: there is no incident to explain. The access to the failing workloads is context; when
+    it cannot be read, the reason is reported, not raised.
+    """
+    if failure_limit < 1:
+        raise ValueError("failure_limit must be at least 1")
+    failures, entries = _read_failures(
+        since, frozenset({project}), failure_limit, failure_source, clock, FailureFilter(workload=workload)
+    )
+    episodes = split_episodes(entries)
+    episode = pick_episode(episodes, at)
+    if episode is None:
+        return IncidentReport(project, workload, failures, episodes, None, None, (), lookback)
+
+    # One read covers every episode. Failures cut at the limit hide the real start of the first
+    # episode: its changes are read from the start of the window instead.
+    starts = [
+        (since if failures.truncated_projects and index == 0 else item.start) - lookback
+        for index, item in enumerate(episodes)
+    ]
+    changes = list_changes(
+        starts[0],
+        [project],
+        change_limit,
+        source=audit,
+        clock=clock,
+        logs=logs,
+        until=episodes[-1].start + AFTER_START,
+    )
+    episode_leads = tuple(
+        rank_leads(
+            [change for change in changes.changes if begin <= change.timestamp <= item.start + AFTER_START],
+            item.groups,
+        )
+        for begin, item in zip(starts, episodes, strict=True)
+    )
+    leads = episode_leads[episodes.index(episode)]
+
+    access, access_error = None, None
+    if iam is not None and parent is not None:
+        names = {group.latest.workload for group in episode.groups if group.latest.workload != "unknown"}
+        try:
+            bindings = [
+                binding
+                for binding in iam.search_bindings(parent, AccessFilter(resource=f"projects/{project}/"), 2000)
+                if any(_is_resource_of(binding.resource, name) for name in names)
+            ]
+            domains = iam.internal_domains(parent)
+            access = tuple(Grant(binding, risks(binding, domains)) for binding in bindings)
+        except SourceUnavailableError as exc:
+            access_error = str(exc)
+    return IncidentReport(
+        project, workload, failures, episodes, episode, changes, leads, lookback, access, access_error, episode_leads
+    )
+
+
+def _is_resource_of(resource: str, workload: str) -> bool:
+    """`//run.googleapis.com/projects/p/locations/l/services/checkout` is checkout's."""
+    return resource.lower().endswith(f"/{workload.lower()}")

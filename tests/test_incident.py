@@ -1,0 +1,221 @@
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from datetime import timedelta
+from functools import partial
+
+import anyio
+from mcp.client import Client
+from typer.testing import CliRunner
+
+from orbee import cli, payloads, service
+from orbee.core.failures import FailureGroup
+from orbee.core.incident import LeadKind, LeadStrength, pick_episode, rank_leads, split_episodes
+from orbee.mcp import build_server
+from tests.conftest import (
+    NOW,
+    FakeAuditEventSource,
+    FakeFailureSource,
+    FakeIamPolicySource,
+    make_binding,
+    make_event,
+    make_run_failure,
+)
+from tests.test_cli import _fake_services
+
+PROJECT = "solis-dev"
+RUN = "projects/solis-dev/locations/europe-west1/services"
+
+
+def _clock():
+    return NOW
+
+
+def _group(first_minutes_ago: int, last_minutes_ago: int | None = None, workload: str = "checkout") -> FailureGroup:
+    last = last_minutes_ago if last_minutes_ago is not None else first_minutes_ago
+    failure = make_run_failure(last, workload=workload)
+    return FailureGroup(latest=failure, first_seen=NOW - timedelta(minutes=first_minutes_ago), count=3)
+
+
+def _change(minutes_ago: int, resource: str, method: str = "google.cloud.run.v2.Services.UpdateService"):
+    return replace(make_event(minutes_ago), resource_name=resource, method=method)
+
+
+class TestEpisodes:
+    def test_given_the_same_error_hours_apart_when_splitting_then_makes_one_episode_each(self) -> None:
+        # given: one group by headline, two incidents in time
+        failures = [make_run_failure(minutes, workload="checkout") for minutes in (300, 295, 60, 50, 45)]
+
+        # when
+        episodes = split_episodes(failures)
+
+        # then
+        assert [(len(episode.groups), episode.groups[0].count) for episode in episodes] == [(1, 2), (1, 3)]
+        assert episodes[-1].start == NOW - timedelta(minutes=60)
+
+    def test_given_a_time_when_picking_then_returns_the_episode_containing_it(self) -> None:
+        episodes = split_episodes([make_run_failure(minutes) for minutes in (300, 290, 60, 10)])
+
+        assert pick_episode(episodes, NOW - timedelta(minutes=295)) is episodes[0]
+        assert pick_episode(episodes, None) is episodes[-1]
+
+
+class TestRankLeads:
+    def test_given_a_deploy_of_the_failing_workload_just_before_when_ranking_then_it_is_the_strong_lead(self) -> None:
+        # given
+        changes = [
+            _change(35, f"{RUN}/checkout"),
+            _change(70, f"{RUN}/checkout"),
+            _change(40, "projects/solis-dev/secrets/key/versions/2", "SecretManagerService.AddSecretVersion"),
+            _change(36, "projects/solis-dev/buckets/b", "storage.buckets.update"),
+            _change(20, f"{RUN}/checkout"),
+        ]
+
+        # when
+        leads = rank_leads(changes, [_group(30)])
+
+        # then
+        first = leads[0]
+        assert (first.strength, first.kind, round(first.seconds_before)) == (
+            LeadStrength.STRONG,
+            LeadKind.WORKLOAD,
+            300,
+        )
+        assert [(lead.strength, lead.kind) for lead in leads[1:]] == [
+            (LeadStrength.POSSIBLE, LeadKind.CROSS_CUTTING),
+            (LeadStrength.UNLIKELY, LeadKind.OTHER),
+            (LeadStrength.EXCLUDED, LeadKind.WORKLOAD),
+        ]
+
+    def test_given_changes_to_one_resource_when_ranking_then_merges_them_into_one_lead(self) -> None:
+        # given: Cloud Run v1 and v2 name the same service differently
+        changes = [
+            _change(35, f"{RUN}/checkout"),
+            _change(40, "namespaces/solis-dev/services/checkout", "google.cloud.run.v1.Services.ReplaceService"),
+            _change(38, "projects/solis-dev/secrets/key/versions/1", "SecretManagerService.DestroySecretVersion"),
+            _change(37, "projects/solis-dev/secrets/key/versions/2", "SecretManagerService.AddSecretVersion"),
+        ]
+
+        # when
+        leads = rank_leads(changes, [_group(30)])
+
+        # then
+        assert [(lead.kind, lead.changes) for lead in leads] == [(LeadKind.WORKLOAD, 2), (LeadKind.CROSS_CUTTING, 2)]
+
+    def test_given_another_workload_deployed_just_before_when_ranking_then_it_is_a_possible_dependency(self) -> None:
+        leads = rank_leads([_change(35, f"{RUN}/backend"), _change(90, f"{RUN}/other")], [_group(30)])
+
+        assert [(lead.strength, lead.kind) for lead in leads] == [
+            (LeadStrength.POSSIBLE, LeadKind.OTHER_WORKLOAD),
+            (LeadStrength.UNLIKELY, LeadKind.OTHER_WORKLOAD),
+        ]
+
+
+class TestInvestigateIncident:
+    def test_given_two_episodes_when_investigating_then_ranks_the_changes_before_each_start(self) -> None:
+        # given
+        failures = FakeFailureSource(
+            [make_run_failure(300, workload="checkout"), make_run_failure(30, workload="checkout")]
+        )
+        audit = FakeAuditEventSource([_change(35, f"{RUN}/checkout"), _change(305, f"{RUN}/checkout")])
+
+        # when
+        report = service.investigate_incident(
+            PROJECT, NOW - timedelta(hours=8), "checkout", failure_source=failures, audit=audit, clock=_clock
+        )
+
+        # then: one read covers both episodes, each gets the deploy just before its own start
+        assert (len(report.episodes), report.first_failure) == (2, NOW - timedelta(minutes=30))
+        assert [lead.strength for lead in report.leads] == [LeadStrength.STRONG]
+        assert [[lead.strength for lead in leads] for leads in report.episode_leads] == [
+            [LeadStrength.STRONG],
+            [LeadStrength.STRONG],
+        ]
+        assert len(audit.read_scopes) == 1
+        assert audit.read_scopes[0].since == NOW - timedelta(minutes=360)
+
+    def test_given_no_failure_when_investigating_then_reads_no_change(self) -> None:
+        audit = FakeAuditEventSource([_change(35, f"{RUN}/checkout")])
+
+        report = service.investigate_incident(
+            PROJECT, NOW - timedelta(hours=1), failure_source=FakeFailureSource(), audit=audit, clock=_clock
+        )
+
+        assert (report.episode, report.changes, audit.read_scopes) == (None, None, [])
+
+    def test_given_an_iam_source_when_investigating_then_adds_who_can_reach_the_workload(self) -> None:
+        # given
+        public = replace(make_binding("allUsers", "roles/run.invoker"), resource=f"//run.googleapis.com/{RUN}/checkout")
+        iam = FakeIamPolicySource([public, make_binding("user:a@example.com")])
+
+        # when
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=1),
+            failure_source=FakeFailureSource([make_run_failure(30, workload="checkout")]),
+            audit=FakeAuditEventSource(),
+            clock=_clock,
+            iam=iam,
+            parent="organizations/123456789012",
+        )
+
+        # then
+        assert [(grant.binding.member, grant.risks) for grant in report.access] == [("allUsers", ("public",))]
+
+
+class TestIncidentPayload:
+    def test_given_an_incident_when_building_then_states_the_rule_the_leads_and_what_was_not_checked(self) -> None:
+        # given
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=2),
+            failure_source=FakeFailureSource([make_run_failure(30, workload="checkout")]),
+            audit=FakeAuditEventSource([_change(35, f"{RUN}/checkout")]),
+            clock=_clock,
+        )
+
+        # when
+        payload = payloads.incident(report)
+
+        # then
+        [lead] = payload["leads"]
+        assert (lead["strength"], lead["kind"], lead["seconds_before_first_failure"]) == ("strong", "workload", 300)
+        assert "hypotheses" in payload["lead_rule"]
+        assert payload["not_checked"] and payload["start_uncertain"] is False
+        assert [event["type"] for event in payload["timeline"]] == ["change", "failure_start"]
+
+
+class TestIncidentEntrypoints:
+    def test_given_an_incident_when_running_the_command_then_prints_the_strong_lead(self, monkeypatch) -> None:
+        # given
+        from datetime import UTC, datetime
+
+        now = datetime.now(UTC)
+        failures = FakeFailureSource([make_run_failure(30, workload="checkout", now=now)])
+        audit = FakeAuditEventSource([replace(_change(35, f"{RUN}/checkout"), timestamp=now - timedelta(minutes=35))])
+        monkeypatch.setattr(cli, "services", partial(_fake_services, audit, failures))
+
+        # when
+        result = CliRunner().invoke(cli.app, ["incident", "-p", PROJECT, "-o", "json"])
+
+        # then
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.output)["leads"][0]["strength"] == "strong"
+
+    def test_given_an_incident_when_calling_the_tool_then_returns_the_leads(self) -> None:
+        # given
+        failures = FakeFailureSource([make_run_failure(30, workload="checkout", now=NOW)])
+        audit = FakeAuditEventSource([_change(35, f"{RUN}/checkout")])
+        server = build_server(lambda **kwargs: _fake_services(audit, failures, **kwargs), lambda: NOW)
+
+        async def call():
+            async with Client(server) as client:
+                return await client.call_tool("investigate_incident", {"project": PROJECT, "since": "2h"})
+
+        # when
+        result = anyio.run(call)
+
+        # then
+        assert result.is_error is False, result.content
+        assert result.structured_content["leads"][0]["kind"] == "workload"

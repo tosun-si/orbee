@@ -121,6 +121,27 @@ truncated, and the others are read again without it.
 A project Orbee cannot read is listed as unreachable, its failures unknown, and the command
 exits with code `3`; when no project can be read, it fails with code `1`.
 
+### What happened: one incident on one timeline
+
+```bash
+orbee incident -p solis-dev --workload checkout --since 24h   # the latest episode, its leads, who can reach it
+orbee incident -p solis-dev --since 7d --at 2026-11-27T22:30  # the episode at that time
+orbee incident -p solis-dev -o json                            # every episode with its top lead
+```
+
+The failures of a project, or one workload, are split into episodes: more than 30 minutes without
+an error starts a new one. The changes of the project are read once, and every change around the
+start of an episode becomes a lead, ranked by a rule anyone can check:
+
+- **strong**: changes the failing workload, at most 15 minutes before the first failure;
+- **possible**: changes it earlier, changes another workload of the project just before (a
+  dependency), or changes access, a secret, the network, a database or an API of the project;
+- **excluded**: after the first failure, so it cannot have started it (a fix, a rollback).
+
+Leads are hypotheses, never causes. The answer says what it did not check: changes outside the
+project (Shared VPC host, organization IAM) and metrics. When the failures were cut at the limit,
+the start is marked uncertain and the changes are read from the start of the window.
+
 ### Who has access: every IAM binding of the organization
 
 ```bash
@@ -193,7 +214,8 @@ off: the role and its bindings, nothing else).
 ## MCP server
 
 `orbee mcp` serves the same questions as read-only MCP tools over stdio: `list_changes`,
-`list_failures`, `list_access`, `coverage` and `doctor`, with the same `source` choice as `--source`. Their
+`list_failures`, `list_access`, `investigate_incident`, `coverage` and `doctor`, with the same `source` choice
+as `--source`. Their
 answers are sized for an agent's context: `list_failures` returns a summary per project and kind
 then the 50 most recent groups with their first line (`detail` for full messages), and
 `list_changes` takes an end (`until`) so an agent asks what changed in the hour before a failure,

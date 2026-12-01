@@ -237,6 +237,39 @@ def access(
 
 
 @app.command()
+def incident(
+    project: Annotated[str, typer.Option("--project", "-p", help="The project where it fails.")],
+    workload: Annotated[
+        str | None, typer.Option(help="Only this workload: a Cloud Run service or job, a Composer environment.")
+    ] = None,
+    since: Annotated[str, typer.Option(help="How far back to look for failures: 30m, 24h, 7d.")] = "24h",
+    lookback: Annotated[str, typer.Option(help="How far before the start of the episode to look for changes.")] = "1h",
+    at: Annotated[
+        datetime | None, typer.Option(help="Investigate the episode at this time (UTC), not the latest one.")
+    ] = None,
+    output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
+) -> None:
+    """What failed, what changed just before, and which changes are leads, on one timeline.
+
+    Leads are ranked by a stated rule (same workload, delay, cross-cutting change) and are
+    hypotheses. Exits with 3 when failures or changes were cut or a source could not be read.
+    """
+    window, before = parse_window(since), parse_window(lookback)
+    try:
+        moment = at.replace(tzinfo=UTC) if at is not None and at.tzinfo is None else at
+        report = services().investigate_incident(project, datetime.now(UTC) - window, workload, before, moment)
+    except OrbeeError as exc:
+        _fail(exc)
+
+    if output is Output.JSON:
+        typer.echo(render.incident_json(report))
+    else:
+        render.incident_table(report, Console())
+    if not report.complete:
+        raise typer.Exit(code=PARTIAL_EXIT_CODE)
+
+
+@app.command()
 def mcp() -> None:
     """Serve the same questions as MCP tools over stdio, for Claude Code, Gemini CLI and other MCP clients."""
     from orbee.mcp import serve  # the MCP SDK is loaded only for this command

@@ -40,10 +40,17 @@ spots.
 Declared bindings only: IAM conditions are shown, not evaluated; deny policies and principal
 access boundaries are out of scope until stated otherwise.
 
+## v0.4: incidents
+
+- [x] `orbee incident` / `investigate_incident`: failures split into episodes, the changes around
+      each start ranked as leads by a stated rule, the access to the failing workloads
+- [ ] Changes outside the project: Shared VPC host, organization and folder IAM, shared secrets
+- [ ] Metrics around the start (request count, latency, instances) from Cloud Monitoring
+
 ## Later, driven by real requests
 
-Incident timeline correlating changes and errors, cost changes explained by platform changes,
-quotas, Terraform drift, Security Command Center findings.
+Cost changes explained by platform changes, quotas, Terraform drift, Security Command Center
+findings.
 
 ## Out of scope
 

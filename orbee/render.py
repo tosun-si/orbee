@@ -14,6 +14,7 @@ from orbee.core.access import AccessReport
 from orbee.core.changes import ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.failures import FailuresReport, UnreachableProject
+from orbee.core.incident import IncidentReport, LeadStrength
 from orbee.core.permissions import CheckStatus, DoctorReport, grant_commands
 from orbee.core.scope import Scope
 
@@ -250,3 +251,98 @@ def access_table(report: AccessReport, console: Console) -> None:
 
 def access_json(report: AccessReport) -> str:
     return json.dumps(payloads.access(report), indent=2)
+
+
+_LEAD_STYLE = {
+    LeadStrength.STRONG: "bold red",
+    LeadStrength.POSSIBLE: "yellow",
+    LeadStrength.UNLIKELY: "dim",
+    LeadStrength.EXCLUDED: "dim",
+}
+
+
+def incident_table(report: IncidentReport, console: Console) -> None:
+    failures = report.failures
+    subject = f"{report.project} / {report.workload}" if report.workload else report.project
+    console.print(f"[bold]Incident[/]  {escape(subject)}")
+    for source in [failures.source] + ([report.changes.source] if report.changes else []):
+        console.print(f"[bold]Source[/]    {escape(source)}")
+    console.print(f"[bold]Collected[/] {_fmt(failures.collected_at)} UTC")
+    for item in failures.unreachable:
+        console.print(f"[red]Unreachable[/] {escape(item.project_id)}: {escape(item.reason)}")
+    console.print()
+
+    if report.episode is None:
+        console.print(f"No failure since {_fmt(failures.scope.since)} UTC: no incident to explain.")
+        return
+
+    if len(report.episodes) > 1:
+        others = ", ".join(_fmt(episode.start) for episode in report.episodes if episode is not report.episode)
+        console.print(f"[bold]Episodes[/]  {len(report.episodes)}; the others started {others} UTC (--at to pick one)")
+    console.print(
+        f"[bold]Failures[/]  start {_fmt(report.first_failure)}, last {_fmt(report.last_failure)} UTC, "
+        f"{len(report.episode.groups)} groups"
+    )
+    table = Table()
+    for column in ("First seen", "Workload", "What", "Entries", "Error"):
+        table.add_column(column, overflow="fold")
+    for group in report.episode.groups[:10]:
+        failure = group.latest
+        table.add_row(
+            _fmt(group.first_seen),
+            escape(failure.workload),
+            escape(f"{failure.kind}: {failure.subject}"),
+            str(group.count),
+            escape(failure.headline[:120]),
+        )
+    console.print(table)
+
+    lookback = int(report.lookback.total_seconds() // 60)
+    console.print(f"\n[bold]Leads[/]  changes from {lookback} min before the start; hypotheses, not causes")
+    ranked = [lead for lead in report.leads if lead.strength in (LeadStrength.STRONG, LeadStrength.POSSIBLE)]
+    shown = ranked[:10] + [lead for lead in report.leads if lead.strength is LeadStrength.EXCLUDED][:3]
+    if not shown:
+        console.print("No change of the project around the start of the episode.")
+    else:
+        leads = Table()
+        for column in ("Lead", "When (UTC)", "Who", "Change", "Why"):
+            leads.add_column(column, overflow="fold")
+        for lead in shown:
+            change = lead.change
+            style = _LEAD_STYLE[lead.strength]
+            leads.add_row(
+                f"[{style}]{lead.strength}[/]",
+                _fmt(change.timestamp),
+                escape(change.actor or "unknown"),
+                escape(f"{change.method}\n{change.resource_name}")
+                + (f"\n[dim]{lead.changes} changes to it[/]" if lead.changes > 1 else ""),
+                escape(lead.reason),
+            )
+        console.print(leads)
+    unlikely = sum(1 for lead in report.leads if lead.strength is LeadStrength.UNLIKELY)
+    if unlikely:
+        console.print(
+            f"[dim]{unlikely} other changes of the project, unrelated by their method: -o json lists them.[/]"
+        )
+
+    if report.access:
+        console.print("\n[bold]Access[/]")
+        for grant in report.access:
+            risk = f" [red]{', '.join(grant.risks)}[/]" if grant.risks else ""
+            console.print(f"  {escape(grant.binding.member)} {escape(grant.binding.role)}{risk}")
+    elif report.access_error:
+        console.print(f"\n[yellow]Access not read[/]: {escape(report.access_error)}")
+    if report.start_uncertain:
+        console.print(
+            "\n[yellow]Start uncertain:[/] the failures were cut at the limit, the episode may have started "
+            "earlier; narrow --since or --workload."
+        )
+    if not report.complete:
+        console.print(
+            "\n[yellow]Incomplete:[/] failures or changes were cut at the limit; earlier ones may be missing."
+        )
+    console.print("[dim]Not checked: changes outside the project (Shared VPC host, org IAM), metrics.[/]")
+
+
+def incident_json(report: IncidentReport) -> str:
+    return json.dumps(payloads.incident(report), indent=2)

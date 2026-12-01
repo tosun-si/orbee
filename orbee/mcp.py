@@ -28,7 +28,8 @@ from orbee.settings import load_settings
 from orbee.wiring import Services, gcp_services, utc_now
 
 INSTRUCTIONS = """\
-Orbee answers questions about a Google Cloud organization across its projects: what changed
+Orbee answers questions about a Google Cloud organization across its projects: what happened to
+a service (investigate_incident: failures, changes before them and ranked leads), what changed
 (Admin Activity audit logs), what failed (Cloud Run services and jobs, Cloud Composer / Airflow, BigQuery jobs)
 who has access (IAM bindings of every resource), which projects it can see (coverage) and which
 permissions it misses (doctor). It is read-only.
@@ -207,6 +208,40 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
             lambda: services().list_access(AccessFilter(member=member, role=role, resource=resource), limit, risky_only)
         )
         return payloads.access(report)
+
+    @server.tool(annotations=_READ_ONLY, structured_output=True)
+    def investigate_incident(
+        project: Annotated[str, Field(description="The project where it fails.")],
+        workload: Annotated[
+            str | None,
+            Field(description="Only this workload: a Cloud Run service or job, a Composer environment, a principal."),
+        ] = None,
+        since: Annotated[str, Field(description="How far back to look for failures: 30m, 24h, 7d.")] = "24h",
+        lookback: Annotated[
+            str, Field(description="How far before the start of the episode to look for changes.")
+        ] = "1h",
+        at: Annotated[
+            datetime | None,
+            Field(description="Investigate the episode at this time (ISO 8601, UTC) instead of the latest one."),
+        ] = None,
+    ) -> dict[str, Any]:
+        """One incident in one call: the failures of a project (or one workload) split into episodes,
+        the changes around the start of the latest episode (or the one at `at`), and the changes
+        ranked as leads, on a timeline. `episodes` lists the others: call again with `at` for one.
+
+        `episodes[].top_lead` is the best lead of every episode: read them all before saying that no
+        change preceded the failures; the latest episode is often a small aftershock of an earlier one.
+        Prefer it to list_failures + list_changes when asked what happened to a service. Leads follow
+        `lead_rule` and are hypotheses: report the strongest with its evidence_url and its reason,
+        never as a proven cause. `not_checked` lists what the answer does not cover: say it when no
+        strong lead is found. Find the project and workload first with list_failures if unknown.
+        """
+        if at is not None and at.tzinfo is None:
+            at = at.replace(tzinfo=UTC)  # a time without offset is read as UTC, like every answer
+        report = _answer(
+            lambda: services().investigate_incident(project, _since(since, clock), workload, parse_window(lookback), at)
+        )
+        return payloads.incident(report)
 
     return server
 
