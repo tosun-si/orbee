@@ -205,6 +205,19 @@ class TestCloudAssetIamPolicySource:
 
         assert (binding.condition, binding.project_id) == ("until 2027", None)
 
+    def test_given_a_resource_returned_under_two_asset_types_when_searching_then_reports_its_bindings_once(
+        self,
+    ) -> None:
+        # given
+        policy = [("roles/cloudfunctions.invoker", ["allUsers"])]
+        source, _ = _source([_result("//cloudfunctions/f", "projects/111", policy)] * 2)
+
+        # when
+        bindings = source.search_bindings(PARENT, NO_ACCESS_FILTER, limit=10)
+
+        # then
+        assert len(bindings) == 1
+
     def test_given_more_bindings_than_limit_when_searching_then_stops_at_the_limit(self) -> None:
         source, _ = _source([_result("//r", "projects/111", [("roles/viewer", [f"user:u{i}@x.io" for i in range(5)])])])
 

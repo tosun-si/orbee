@@ -47,12 +47,18 @@ class CloudAssetIamPolicySource:
 
     def search_bindings(self, parent: str, match: AccessFilter, limit: int) -> list[Binding]:
         bindings: list[Binding] = []
+        # A resource indexed under two asset types (Cloud Functions gen1 and gen2) comes back twice.
+        seen: set[tuple[str, str, str, str | None]] = set()
         try:
             results = self._search(
                 request={"scope": parent, "query": build_policy_query(match), "page_size": _PAGE_SIZE}
             )
             for result in results:
                 for binding in self._bindings(result):
+                    key = (binding.resource, binding.role, binding.member, binding.condition)
+                    if key in seen:
+                        continue
+                    seen.add(key)
                     if match.matches(binding):
                         bindings.append(binding)
                         if len(bindings) >= limit:
