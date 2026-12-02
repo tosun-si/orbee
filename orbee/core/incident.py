@@ -27,6 +27,9 @@ AFTER_START = timedelta(minutes=15)
 MAX_EPISODES = 15
 """Episodes that get their leads, the most recent first; older ones are listed, not analyzed."""
 
+MAX_READS_BACK = 4
+"""Extra reads of `failure_limit` entries, further back, to find the quiet period before a cut episode."""
+
 STRONG_DELAY = timedelta(minutes=15)
 """A change of the failing workload this close before the first failure is a strong lead."""
 
@@ -252,10 +255,13 @@ class IncidentReport:
     access: tuple[Grant, ...] | None = None
     access_error: str | None = None
     episode_leads: tuple[tuple[Lead, ...] | None, ...] = ()
+    """The leads of every episode, in the order of `episodes`; None for one not analyzed."""
     changes_read_in: tuple[str, ...] = ()
     """Where the changes were read: the project, the related projects, the folders and organization above."""
     ancestors_error: str | None = None
-    """The leads of every episode, in the order of `episodes`; None for one not analyzed."""
+    earliest_in_window: datetime | None = None
+    """When the start is uncertain: the oldest failure of the window, so the episode started between
+    it and its visible start. None when the start is known or this could not be read."""
 
     @property
     def first_failure(self) -> datetime | None:
@@ -267,8 +273,26 @@ class IncidentReport:
 
     @property
     def start_uncertain(self) -> bool:
-        """The failures were cut at the limit: the episode may have started before its visible start."""
-        return bool(self.failures.truncated_projects)
+        """The investigated episode is the oldest one read and the failures were cut: it may have
+        started before its visible start. A later episode starts after a quiet period: its start is known.
+        """
+        return self.cut_at_start(self.episode)
+
+    @property
+    def failing_at_window_start(self) -> bool:
+        """The window's first failure is within EPISODE_GAP of its start: the outage may predate the window."""
+        return (
+            self.earliest_in_window is not None and self.earliest_in_window - self.failures.scope.since <= EPISODE_GAP
+        )
+
+    def cut_at_start(self, episode: Episode | None) -> bool:
+        """`episode` is the oldest one read and the failures were cut before it."""
+        return (
+            bool(self.failures.truncated_projects)
+            and episode is not None
+            and bool(self.episodes)
+            and episode is self.episodes[0]
+        )
 
     @property
     def complete(self) -> bool:

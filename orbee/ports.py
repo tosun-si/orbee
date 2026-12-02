@@ -68,6 +68,15 @@ class FailureSource(Protocol):
         """The projects whose logs cannot be read, each with the reason. Empty when all can be read."""
         ...
 
+    def earliest_failure(
+        self, project: str, since: datetime, until: datetime, workload: str | None = None
+    ) -> datetime | None:
+        """The time of the oldest error entry of `project` in [since, until), None when there is none.
+
+        Raises SourceUnavailableError when it cannot be read.
+        """
+        ...
+
 
 class ProjectDirectory(Protocol):
     """Lists the projects of an organization or folder. Read-only."""

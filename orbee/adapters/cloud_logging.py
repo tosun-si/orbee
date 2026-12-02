@@ -142,6 +142,12 @@ class CloudLoggingFailureSource:
             truncated_projects=tuple(sorted(truncated)),
         )
 
+    def earliest_failure(
+        self, project: str, since: datetime, until: datetime, workload: str | None = None
+    ) -> datetime | None:
+        entries = self._read([project], build_failures_filter(since, until, workload), 1, logging.ASCENDING)
+        return entries[0].timestamp if entries else None
+
     def _read_batch(self, projects: list[str], query: str, limit: int) -> tuple[list[Failure], list[str]]:
         pending, kept, truncated = list(projects), [], []
         for round_number in range(1, self._max_rounds + 1):
@@ -170,7 +176,7 @@ class CloudLoggingFailureSource:
             return f"no access to the logs of {project}: you need roles/logging.viewer on it"
         return None
 
-    def _read(self, projects: Sequence[str], query: str, limit: int) -> list[Any]:
+    def _read(self, projects: Sequence[str], query: str, limit: int, order: str = logging.DESCENDING) -> list[Any]:
         names = ", ".join(projects)
         try:
             # Entries are fetched page by page while iterating: errors surface inside list().
@@ -178,7 +184,7 @@ class CloudLoggingFailureSource:
                 self._client.list_entries(
                     resource_names=[f"projects/{project}" for project in projects],
                     filter_=query,
-                    order_by=logging.DESCENDING,
+                    order_by=order,
                     max_results=limit,
                     page_size=min(limit, _MAX_PAGE_SIZE),
                 )

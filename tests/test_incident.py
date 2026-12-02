@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 
 from orbee import cli, payloads, service
 from orbee.core.failures import FailureGroup
-from orbee.core.incident import LeadKind, LeadStrength, pick_episode, rank_leads, split_episodes
+from orbee.core.incident import MAX_READS_BACK, LeadKind, LeadStrength, pick_episode, rank_leads, split_episodes
 from orbee.mcp import build_server
 from tests.conftest import (
     NOW,
@@ -180,6 +180,94 @@ class TestInvestigateIncident:
 
         # then
         assert report.episode_leads[0][0].strength is LeadStrength.STRONG
+
+    def test_given_an_outage_longer_than_the_limit_when_investigating_then_reads_back_to_its_start(self) -> None:
+        # given: an outage failing every minute from 60 min ago, an older episode 3 h ago, 15 entries per read
+        outage = [make_run_failure(minutes, workload="checkout") for minutes in range(0, 61)]
+        older = make_run_failure(180, workload="checkout")
+        failures = FakeFailureSource([*outage, older])
+        audit = FakeAuditEventSource([_change(65, f"{RUN}/checkout")])
+
+        # when
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=8),
+            "checkout",
+            failure_source=failures,
+            audit=audit,
+            clock=_clock,
+            failure_limit=15,
+        )
+
+        # then: the start is the first failure of the outage, the deploy 5 min before is the strong lead
+        assert report.first_failure == NOW - timedelta(minutes=60)
+        assert not report.start_uncertain
+        assert report.leads[0].strength is LeadStrength.STRONG
+        assert len(failures.calls) == 5
+
+    def test_given_an_outage_longer_than_every_read_when_investigating_then_says_its_start_is_uncertain(
+        self,
+    ) -> None:
+        # given: an outage failing every minute for 3 h, 10 entries per read
+        failures = FakeFailureSource([make_run_failure(minutes, workload="checkout") for minutes in range(0, 180)])
+
+        # when
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=8),
+            "checkout",
+            failure_source=failures,
+            audit=FakeAuditEventSource(),
+            clock=_clock,
+            failure_limit=10,
+        )
+
+        # then: five reads reach about 45 min back, not the start 3 h ago: flagged on the answer and on
+        # the episode, and bounded by the first failure of the window
+        assert len(failures.calls) == 1 + MAX_READS_BACK
+        assert NOW - timedelta(minutes=50) <= report.first_failure <= NOW - timedelta(minutes=40)
+        assert report.start_uncertain
+        payload = payloads.incident(report)
+        assert payload["episodes"][0]["start_uncertain"] is True
+        assert payload["start_between"][0] == (NOW - timedelta(minutes=179)).isoformat()
+        assert payload["failing_at_window_start"] is False
+
+    def test_given_an_outage_older_than_the_window_when_investigating_then_says_it_may_predate_it(self) -> None:
+        # given: failing every minute for 3 h, read over the last 2 h only
+        failures = FakeFailureSource([make_run_failure(minutes, workload="checkout") for minutes in range(0, 180)])
+
+        # when
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=2),
+            "checkout",
+            failure_source=failures,
+            audit=FakeAuditEventSource(),
+            clock=_clock,
+            failure_limit=10,
+        )
+
+        # then
+        assert report.start_uncertain
+        assert report.failing_at_window_start
+
+    def test_given_failures_under_the_limit_when_investigating_then_reads_them_once(self) -> None:
+        # given
+        failures = FakeFailureSource([make_run_failure(minutes, workload="checkout") for minutes in range(0, 5)])
+
+        # when
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=8),
+            "checkout",
+            failure_source=failures,
+            audit=FakeAuditEventSource(),
+            clock=_clock,
+        )
+
+        # then
+        assert len(failures.calls) == 1
+        assert not report.start_uncertain
 
     def test_given_related_projects_and_a_directory_when_investigating_then_reads_their_changes_too(self) -> None:
         # given

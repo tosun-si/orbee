@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime, timedelta
 from operator import attrgetter
 
@@ -23,7 +24,15 @@ from orbee.core.failures import (
     UnreachableProject,
     group_failures,
 )
-from orbee.core.incident import AFTER_START, MAX_EPISODES, IncidentReport, pick_episode, rank_leads, split_episodes
+from orbee.core.incident import (
+    AFTER_START,
+    MAX_EPISODES,
+    MAX_READS_BACK,
+    IncidentReport,
+    pick_episode,
+    rank_leads,
+    split_episodes,
+)
 from orbee.core.permissions import REQUIREMENTS, Check, DoctorReport, Target, evaluate
 from orbee.core.scope import Scope
 from orbee.ports import AuditEventSource, FailureSource, IamPolicySource, PermissionChecker, ProjectDirectory
@@ -290,16 +299,24 @@ def investigate_incident(
     """
     if failure_limit < 1:
         raise ValueError("failure_limit must be at least 1")
-    failures, entries = _read_failures(
-        since, frozenset({project}), failure_limit, failure_source, clock, FailureFilter(workload=workload)
+    failures, entries = _read_back_to_start(
+        project, since, FailureFilter(workload=workload), at, failure_limit, failure_source, clock
     )
     episodes = split_episodes(entries)
     episode = pick_episode(episodes, at)
+    earliest_in_window = None
+    if failures.truncated_projects and episodes and episode is episodes[0]:
+        # Still cut: one more read, oldest first, bounds the start between the window's first failure
+        # and the visible one.
+        try:
+            earliest_in_window = failure_source.earliest_failure(project, since, episode.start, workload)
+        except SourceUnavailableError:
+            earliest_in_window = None
     if episode is None:
         return IncidentReport(project, workload, failures, episodes, None, None, (), lookback)
 
-    # Failures cut at the limit hide the real start of the first episode: its changes are read from
-    # the start of the window instead.
+    # Failures still cut before the oldest episode hide its real start: its changes are read from the
+    # start of the window instead.
     starts = [
         (since if failures.truncated_projects and index == 0 else item.start) - lookback
         for index, item in enumerate(episodes)
@@ -374,7 +391,42 @@ def investigate_incident(
         episode_leads,
         changes_read_in=(project, *others, *ancestors),
         ancestors_error=ancestors_error,
+        earliest_in_window=earliest_in_window,
     )
+
+
+def _read_back_to_start(
+    project: str,
+    since: datetime,
+    match: FailureFilter,
+    at: datetime | None,
+    limit: int,
+    source: FailureSource,
+    clock: Callable[[], datetime],
+) -> tuple[FailuresReport, tuple[Failure, ...]]:
+    """The failures of an incident, read further back while the episode to investigate is the
+    oldest one read and the read was cut: its start is only known once a quiet period shows before it.
+
+    Reads are newest first, so a noisy outage fills the limit with its last hours. Each extra read
+    takes the `limit` entries before the oldest one kept, at most MAX_READS_BACK times.
+    """
+    report, entries = _read_failures(since, frozenset({project}), limit, source, clock, match)
+    for _ in range(MAX_READS_BACK):
+        episodes = split_episodes(entries)
+        if not report.truncated_projects or not episodes or pick_episode(episodes, at) is not episodes[0]:
+            break
+        oldest = min(failure.timestamp for failure in entries)
+        # Up to the oldest entry included: entries of the same instant may have been cut; ids dedupe them.
+        read = source.read_failures([project], since, oldest + timedelta(microseconds=1), limit, match.workload)
+        if read.unreachable:
+            break
+        known = {failure.log_entry_id for failure in entries}
+        more = tuple(f for f in read.failures if match.matches(f) and f.log_entry_id not in known)
+        if not more or min(failure.timestamp for failure in more) >= oldest:
+            break  # no progress: the limit is filled by a single instant
+        entries += more
+        report = replace(report, groups=group_failures(entries), truncated_projects=read.truncated_projects)
+    return report, entries
 
 
 def _is_resource_of(resource: str, workload: str) -> bool:
