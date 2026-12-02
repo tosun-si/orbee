@@ -43,6 +43,7 @@ read: faster, and the answer names the team. Teams with nothing to report are li
 Failures and changes are read in parallel, across every project under `ORBEE_PARENT`: expect
 20 to 60 seconds for an organization of about a hundred projects. The answer carries both
 sources, the window and the collection time; an unreadable project is listed, its failures
-unknown, and failures or changes cut at a limit make it partial (exit code `3`).
+unknown, and failures or changes cut at a limit make it partial (exit code `3`). Each team also
+gets the exact 5xx count of its Cloud Run services, from Cloud Monitoring.
 
 From the brief, go deeper with [`orbee incident`](../incidents/) on a failing workload.

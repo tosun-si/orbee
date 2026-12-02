@@ -39,6 +39,7 @@ class TestEvaluate:
         assert check.missing == (
             "cloudasset.assets.searchAllIamPolicies",
             "logging.logEntries.list",
+            "monitoring.timeSeries.list",
             "resourcemanager.folders.get",
         )
         assert check.nothing_held is False
@@ -85,6 +86,7 @@ class TestGrantCommands:
         assert [command.split("--role=")[1] for command in commands] == [
             "roles/browser",
             "roles/logging.viewer",
+            "roles/monitoring.viewer",
             "roles/cloudasset.viewer",
         ]
         assert all(
@@ -98,26 +100,32 @@ class TestGrantCommands:
             (
                 Target.PROJECT,
                 "projects/solis-dev",
-                "gcloud projects add-iam-policy-binding solis-dev --member=M --role=roles/logging.viewer",
+                (
+                    "gcloud projects add-iam-policy-binding solis-dev --member=M --role=roles/logging.viewer",
+                    "gcloud projects add-iam-policy-binding solis-dev --member=M --role=roles/monitoring.viewer",
+                ),
             ),
             # --- Case 2: the project hosting the audit dataset ---
             (
                 Target.HOST_PROJECT,
                 "projects/platform",
-                "gcloud projects add-iam-policy-binding platform --member=M --role=roles/bigquery.jobUser",
+                ("gcloud projects add-iam-policy-binding platform --member=M --role=roles/bigquery.jobUser",),
             ),
             # --- Case 3: the audit table ---
             (
                 Target.AUDIT_TABLE,
                 "platform.orbee_audit.activity",
-                "bq add-iam-policy-binding --member=M --role=roles/bigquery.dataViewer platform:orbee_audit.activity",
+                (
+                    "bq add-iam-policy-binding --member=M --role=roles/bigquery.dataViewer "
+                    "platform:orbee_audit.activity",
+                ),
             ),
         ],
     )
-    def test_given_missing_permission_when_fixing_then_grants_the_predefined_role(
-        self, target: Target, resource: str, expected: str
+    def test_given_missing_permission_when_fixing_then_grants_the_predefined_roles(
+        self, target: Target, resource: str, expected: tuple[str, ...]
     ) -> None:
-        assert grant_commands(evaluate(REQUIREMENTS[target], resource, []), "M") == (expected,)
+        assert grant_commands(evaluate(REQUIREMENTS[target], resource, []), "M") == expected
 
     @pytest.mark.parametrize(
         "check",

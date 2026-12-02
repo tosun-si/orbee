@@ -45,8 +45,9 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 
 ### v0.4: deeper answers
 
-- [ ] 5xx counts from Cloud Monitoring (request_count) rather than counted log entries, exact even
-      when a service is noisy; metrics around an incident start (requests, latency, instances)
+- [x] 5xx counts from Cloud Monitoring (request_count) beside the log entries read, exact even
+      when a service is noisy, in `orbee failures` and `orbee brief`
+- [ ] Metrics around an incident start (requests, latency, instances)
 - [ ] Inherited bindings and nested groups expanded (Policy Analyzer, Cloud Identity): "can X
       access Y", through which group or parent
 - [ ] Related projects of an incident found without being named (Shared VPC host from Compute)

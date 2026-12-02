@@ -138,6 +138,9 @@ truncated, and the others are read again without it.
 A project Orbee cannot read is listed as unreachable, its failures unknown, and the command
 exits with code `3`; when no project can be read, it fails with code `1`.
 
+The 5xx of the Cloud Run services are also counted from their `request_count` metric in Cloud
+Monitoring: exact where the log entries are cut at `--limit`, over the six weeks the metrics are kept.
+
 ### Morning brief: what to look at, per team
 
 ```bash
@@ -233,14 +236,14 @@ Every permission Orbee needs is a read. The list is the contract, short enough t
 
 | Where | Permissions | For | Predefined alternative |
 |---|---|---|---|
-| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list`, `cloudasset.assets.searchAllIamPolicies` | `access`, `changes`, `coverage`, `failures` | `roles/browser` + `roles/logging.viewer` + `roles/cloudasset.viewer` |
-| Each project, without a parent | `resourcemanager.projects.get`, `logging.logEntries.list` | `changes -p`, `failures -p` | `roles/logging.viewer` |
+| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list`, `monitoring.timeSeries.list`, `cloudasset.assets.searchAllIamPolicies` | `access`, `brief`, `changes`, `coverage`, `failures` | `roles/browser` + `roles/logging.viewer` + `roles/monitoring.viewer` + `roles/cloudasset.viewer` |
+| Each project, without a parent | `resourcemanager.projects.get`, `logging.logEntries.list`, `monitoring.timeSeries.list` | `changes -p`, `failures -p` | `roles/logging.viewer` + `roles/monitoring.viewer` |
 | Project hosting the dataset (BigQuery source only) | `bigquery.jobs.create` | `changes`, `coverage` | `roles/bigquery.jobUser` |
 | Audit dataset (BigQuery source only) | `bigquery.tables.get`, `bigquery.tables.getData` | `changes`, `coverage` | `roles/bigquery.dataViewer` |
 
 With the default Cloud Logging source, the first line is all Orbee needs. `bigquery.jobs.create`
 runs queries; without `bigquery.tables.create` or `updateData` it cannot write a table. The
-`org-setup` module creates the first four permissions as the **Orbee Reader**
+`org-setup` module creates the five permissions of the first line as the **Orbee Reader**
 custom role (`parent_reader_access = "custom_role"`, the default), or grants the predefined roles
 (`"predefined_roles"`), or nothing (`"none"`) when access is granted project by project. Reading
 every project's logs is the sensitive part: grant it on a folder, or project by project, when the

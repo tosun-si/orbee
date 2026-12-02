@@ -20,6 +20,7 @@ from orbee.core.failures import (
     composer_kind,
 )
 from orbee.core.permissions import Target
+from orbee.core.requests import ServerErrorCount, ServerErrorRead
 from orbee.core.scope import Scope
 
 NOW = datetime(2026, 10, 24, 8, 0, tzinfo=UTC)
@@ -144,6 +145,40 @@ class FakeFailureSource:
             and (workload is None or workload.lower() in f.workload.lower())
         ]
         return min(times, default=None)
+
+
+class FakeRequestMetrics:
+    """Counts already summed per project, service and status; records the windows it was asked for."""
+
+    description = "fake metrics"
+
+    def __init__(
+        self,
+        counts: list[ServerErrorCount] | None = None,
+        unreachable: frozenset[str] = frozenset(),
+        unavailable: bool = False,
+    ) -> None:
+        self._counts = counts or []
+        self._unreachable = unreachable
+        self._unavailable = unavailable
+        self.windows: list[tuple[datetime, datetime]] = []
+
+    def server_errors(self, projects: Sequence[str], since: datetime, until: datetime) -> ServerErrorRead:
+        if self._unavailable:
+            raise SourceUnavailableError("fake metrics are down")
+        self.windows.append((since, until))
+        return ServerErrorRead(
+            counts=tuple(c for c in self._counts if c.project_id in projects and c.project_id not in self._unreachable),
+            unreachable=tuple(
+                UnreachableProject(project, "no monitoring.timeSeries.list")
+                for project in projects
+                if project in self._unreachable
+            ),
+        )
+
+
+def make_count(project: str = "solis-dev", service: str = "api", status: int = 503, count: int = 1200):
+    return ServerErrorCount(project, service, "europe-west1", status, count)
 
 
 DEFAULT_TASK = TaskRef(dag_id="sales_daily", task_id="load_orders", run="scheduled__2026-10-24", try_number=1)

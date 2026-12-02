@@ -80,9 +80,10 @@ variable "parent_reader_access" {
   description = <<-EOT
     How reader_members read the projects under the parent (orbee coverage, orbee failures):
     - custom_role: an "Orbee Reader" role with only resourcemanager.projects.get,
-      resourcemanager.folders.get, logging.logEntries.list and
+      resourcemanager.folders.get, logging.logEntries.list, monitoring.timeSeries.list and
       cloudasset.assets.searchAllIamPolicies, created in the organization;
-    - predefined_roles: roles/browser, roles/logging.viewer and roles/cloudasset.viewer
+    - predefined_roles: roles/browser, roles/logging.viewer, roles/monitoring.viewer and
+      roles/cloudasset.viewer
       (no custom role to create);
     - none: grant access project by project yourself.
     Either way, the logs of every project below the parent become readable by reader_members.

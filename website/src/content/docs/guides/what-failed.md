@@ -30,3 +30,25 @@ and the others are read again without it: one noisy service cannot hide the othe
 
 A project Orbee cannot read is listed as unreachable, its failures unknown, and the command exits
 with `3`. When no project can be read, it fails with `1`.
+
+## Exact 5xx counts
+
+Log entries are read newest first, up to `--limit`: on a noisy service, the entries read are a floor.
+Orbee also counts every 5xx a Cloud Run service answered from its `run.googleapis.com/request_count`
+metric in Cloud Monitoring, over the same window, in parallel with the logs:
+
+```
+5xx requests counted by Cloud Monitoring (run.googleapis.com/request_count, 5xx)
+┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━┓
+┃ Where                ┃ Status ┃ Requests ┃ Log entries read ┃
+┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━┩
+│ billing-prd          │ 503    │ 18,532   │ 500 (cut)        │
+│ checkout             │        │          │                  │
+└──────────────────────┴────────┴──────────┴──────────────────┘
+```
+
+In JSON, each `request` group carries `requests` (exact) beside `entries` (read), and
+`server_errors` gives the counts with their own source and window. Metrics are kept six weeks: a
+longer window is counted from there, and `server_errors.since` says so. A project without
+`monitoring.timeSeries.list` is listed as not counted, unknown rather than zero; the logs still
+answer.

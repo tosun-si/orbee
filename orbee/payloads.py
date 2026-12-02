@@ -17,6 +17,7 @@ from orbee.core.evidence import entry_url, iam_page_url, log_entry_url
 from orbee.core.failures import FailureGroup, FailuresReport
 from orbee.core.incident import IncidentReport, Lead, LeadStrength
 from orbee.core.permissions import DoctorReport, grant_commands
+from orbee.core.requests import ServerErrorCount, ServerErrors
 
 
 def changes(report: ChangesReport, *, compact: bool = False) -> dict[str, Any]:
@@ -87,9 +88,36 @@ def failures(report: FailuresReport, *, detail: bool = True, max_groups: int | N
         "summary": _failures_summary(report),
         "groups_total": len(report.groups),
         "groups_shown": len(groups),
-        "failures": [_group_json(group, detail=detail) for group in groups],
+        "failures": [_group_json(group, detail=detail, counted=report.server_errors) for group in groups],
+        "server_errors": server_errors(report.server_errors),
     }
     return payload
+
+
+def server_errors(counted: ServerErrors | None, limit: int | None = None) -> dict[str, Any] | None:
+    """The exact 5xx counts and their own contract: source, window (bounded by the metrics retention),
+    projects whose metrics could not be read. None when no metrics source was read."""
+    if counted is None:
+        return None
+    counts = counted.counts if limit is None else counted.counts[:limit]
+    return {
+        "source": counted.source,
+        "since": counted.since.isoformat(),
+        "until": counted.until.isoformat(),
+        "requests": counted.total,
+        "counts": [_count_json(item) for item in counts],
+        "unreachable": [{"project_id": item.project_id, "reason": item.reason} for item in counted.unreachable],
+    }
+
+
+def _count_json(item: ServerErrorCount) -> dict[str, Any]:
+    return {
+        "project_id": item.project_id,
+        "service": item.service,
+        "location": item.location,
+        "status": item.status,
+        "requests": item.count,
+    }
 
 
 def _failures_summary(report: FailuresReport) -> list[dict[str, Any]]:
@@ -108,9 +136,13 @@ def _failures_summary(report: FailuresReport) -> list[dict[str, Any]]:
     return sorted(rows, key=lambda row: row["entries"], reverse=True)
 
 
-def _group_json(group: FailureGroup, *, detail: bool = True) -> dict[str, object]:
+def _group_json(group: FailureGroup, *, detail: bool = True, counted: ServerErrors | None = None) -> dict[str, object]:
+    """`requests` is the exact count of the group's 5xx from the metrics; `entries` the log entries read."""
     failure = group.latest
     task = failure.task
+    requests = None
+    if counted is not None and failure.http_status is not None:
+        requests = counted.requests(failure.project_id, failure.workload, failure.http_status)
     fields: dict[str, object] = {
         "kind": failure.kind,
         "project_id": failure.project_id,
@@ -128,6 +160,7 @@ def _group_json(group: FailureGroup, *, detail: bool = True) -> dict[str, object
         "first_seen": group.first_seen.isoformat(),
         "last_seen": group.last_seen.isoformat(),
         "entries": group.count,
+        "requests": requests,
         "headline": failure.headline,
         "message": failure.message,
         "log_entry_id": failure.log_entry_id,
@@ -369,7 +402,8 @@ def brief(report: Brief, *, max_failures: int = 10, max_sensitive: int = 50) -> 
     failures, changes = report.failures, report.changes
     sections = [section for section in report.teams if not section.quiet]
     return {
-        "sources": [failures.source, changes.source],
+        "sources": [failures.source, changes.source]
+        + ([failures.server_errors.source] if failures.server_errors is not None else []),
         "projects": len(failures.scope.projects | changes.scope.projects),
         "discovered_under": failures.discovered_under or changes.discovered_under,
         "team": report.team,
@@ -382,14 +416,19 @@ def brief(report: Brief, *, max_failures: int = 10, max_sensitive: int = 50) -> 
         ),
         "failures_truncated_projects": list(failures.truncated_projects),
         "changes_truncated": changes.truncated,
+        "server_errors_unreachable": (
+            [item.project_id for item in failures.server_errors.unreachable] if failures.server_errors else None
+        ),
         "sensitive_rule": "sensitive: IAM policies, service account keys, custom roles, organization policies, "
         "firewall rules, project deletion; grouped per actor, method and resource, people first",
         "quiet_teams": [section.name for section in report.teams if section.quiet],
-        "teams": [_team_brief(section, max_failures, max_sensitive) for section in sections],
+        "teams": [_team_brief(section, max_failures, max_sensitive, failures.server_errors) for section in sections],
     }
 
 
-def _team_brief(section: TeamBrief, max_failures: int, max_sensitive: int) -> dict[str, Any]:
+def _team_brief(
+    section: TeamBrief, max_failures: int, max_sensitive: int, counted: ServerErrors | None = None
+) -> dict[str, Any]:
     ranked = sorted(section.failures, key=lambda group: group.count, reverse=True)
     sensitive, groups = section.sensitive, section.sensitive_groups
     return {
@@ -397,7 +436,9 @@ def _team_brief(section: TeamBrief, max_failures: int, max_sensitive: int) -> di
         "projects": list(section.projects),
         "failure_groups": len(section.failures),
         "failed_entries": section.failed_entries,
-        "top_failures": [_group_json(group, detail=False) for group in ranked[:max_failures]],
+        "top_failures": [_group_json(group, detail=False, counted=counted) for group in ranked[:max_failures]],
+        "requests_failed": section.requests_failed,
+        "server_errors": [_count_json(item) for item in section.server_errors[:max_failures]],
         "changes": len(section.changes),
         "changes_per_project": [{"where": where, "changes": count} for where, count in section.changes_per_project()],
         "top_actors": [{"actor": actor, "changes": count} for actor, count in section.top_actors()],

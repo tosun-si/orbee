@@ -331,8 +331,8 @@ class TestDoctor:
 
         # then
         assert [(check.resource, check.missing) for check in report.checks] == [
-            ("projects/a", ("resourcemanager.projects.get",)),
-            ("projects/b", ("logging.logEntries.list", "resourcemanager.projects.get")),
+            ("projects/a", ("monitoring.timeSeries.list", "resourcemanager.projects.get")),
+            ("projects/b", ("logging.logEntries.list", "monitoring.timeSeries.list", "resourcemanager.projects.get")),
         ]
 
     def test_given_nothing_configured_when_checking_then_rejects_it(self) -> None:
