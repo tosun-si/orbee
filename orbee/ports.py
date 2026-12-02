@@ -11,6 +11,7 @@ from orbee.core.changes import NO_FILTER, ChangeEvent, ChangeFilter
 from orbee.core.coverage import ProjectRef
 from orbee.core.failures import FailureRead
 from orbee.core.permissions import Target
+from orbee.core.requests import ServerErrorRead
 from orbee.core.scope import Scope
 
 
@@ -74,6 +75,23 @@ class FailureSource(Protocol):
         """The time of the oldest error entry of `project` in [since, until), None when there is none.
 
         Raises SourceUnavailableError when it cannot be read.
+        """
+        ...
+
+
+class RequestMetrics(Protocol):
+    """Counts the requests workloads answered with a server error, from the platform's metrics. Read-only."""
+
+    @property
+    def description(self) -> str:
+        """Where the counts come from, shown with every answer."""
+        ...
+
+    def server_errors(self, projects: Sequence[str], since: datetime, until: datetime) -> ServerErrorRead:
+        """The 5xx answered in [since, until), per project, service, location and status.
+
+        A project whose metrics cannot be read is in `unreachable`, with the reason. Raises
+        SourceUnavailableError when the source itself cannot be reached.
         """
         ...
 

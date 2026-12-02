@@ -99,6 +99,14 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
         return CloudLoggingFailureSource(logging_client(), iam)
 
     @cache
+    def request_metrics():
+        from google.cloud import monitoring_v3
+
+        from orbee.adapters.cloud_monitoring import CloudMonitoringRequestMetrics
+
+        return CloudMonitoringRequestMetrics(monitoring_v3.MetricServiceClient())
+
+    @cache
     def project_directory():
         from google.cloud import resourcemanager_v3
 
@@ -174,6 +182,7 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
             clock=utc_now,
             directory=project_directory() if parent else None,
             parent=parent,
+            metrics=request_metrics(),
         ),
         coverage=lambda since: service.coverage(
             required_parent(),
@@ -228,5 +237,6 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
             parent=parent,
             logs=None if on_bigquery else failure_source(),
             audit_per_project=not on_bigquery,
+            metrics=request_metrics(),
         ),
     )

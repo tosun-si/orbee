@@ -7,9 +7,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from operator import attrgetter
+from typing import TYPE_CHECKING
 
 from orbee.core.errors import InvalidFailureError
 from orbee.core.scope import Scope
+
+if TYPE_CHECKING:
+    from orbee.core.requests import ServerErrors
 
 COMPOSER = "composer"
 CLOUD_RUN = "cloud_run"
@@ -179,7 +183,8 @@ class FailuresReport:
     """Failures plus what is needed to interpret them: source, scope, freshness, blind spots, completeness.
 
     `discovered_under` is the organization or folder the projects were listed from, None when
-    they were named by the caller.
+    they were named by the caller. `server_errors` holds the exact 5xx counts of the Cloud Run
+    services when a metrics source was read, None otherwise.
     """
 
     source: str
@@ -190,6 +195,7 @@ class FailuresReport:
     truncated_projects: tuple[str, ...]
     discovered_under: str | None = None
     match: FailureFilter = NO_FAILURE_FILTER
+    server_errors: ServerErrors | None = None
 
     @property
     def complete(self) -> bool:

@@ -50,7 +50,10 @@ Returns `episodes` (each with `top_lead`), `leads` and a `timeline` for the deta
 | `detail` | `false` | full messages (tracebacks) instead of first lines |
 | `limit` | `500` | maximum error entries read per project |
 
-Returns a `summary` per project, product and kind first, then the groups.
+Returns a `summary` per project, product and kind first, then the groups. A `request` group
+carries `requests`, the exact 5xx count from Cloud Monitoring, beside `entries`, the log entries
+read; `server_errors` lists the counts per service and status, with their source, window and the
+projects whose metrics could not be read.
 
 ## list_changes
 

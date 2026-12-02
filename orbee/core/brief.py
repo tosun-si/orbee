@@ -16,6 +16,7 @@ from orbee.core.changes import ChangeEvent, ChangesReport
 from orbee.core.errors import ConfigurationError, InvalidScopeError
 from orbee.core.failures import FailureGroup, FailuresReport
 from orbee.core.incident import touches
+from orbee.core.requests import ServerErrorCount
 
 SENSITIVE_MARKERS = (
     "setiampolicy",
@@ -60,6 +61,11 @@ class Team:
             project == failure.project_id and workload.lower() == failure.workload.lower()
             for project, workload in self.workloads
         )
+
+    def owns_server_errors(self, item: ServerErrorCount) -> bool:
+        if item.project_id in self.projects:
+            return True
+        return (item.project_id, item.service.lower()) in {(p, w.lower()) for p, w in self.workloads}
 
     def owns_change(self, change: ChangeEvent) -> bool:
         if change.project_id in self.projects:
@@ -165,6 +171,12 @@ class TeamBrief:
     projects: tuple[str, ...]
     failures: tuple[FailureGroup, ...]
     changes: tuple[ChangeEvent, ...]
+    server_errors: tuple[ServerErrorCount, ...] = ()
+    """The exact 5xx counts of its Cloud Run services, when a metrics source was read."""
+
+    @property
+    def requests_failed(self) -> int:
+        return sum(item.count for item in self.server_errors)
 
     @property
     def sensitive(self) -> tuple[ChangeEvent, ...]:
@@ -187,7 +199,7 @@ class TeamBrief:
 
     @property
     def quiet(self) -> bool:
-        return not self.failures and not self.changes
+        return not self.failures and not self.changes and not self.server_errors
 
 
 @dataclass(frozen=True, slots=True)
@@ -212,26 +224,35 @@ def build_brief(
 
     With every team, what no team owns is a last section, `unassigned`: never dropped.
     """
+    counts = failures.server_errors.counts if failures.server_errors is not None else ()
     if ownership is None:
         if team is not None:
             raise InvalidScopeError("a team needs an ownership file: set ORBEE_OWNERS or pass --owners")
         projects = tuple(sorted(failures.scope.projects | changes.scope.projects))
-        return Brief(failures, changes, (TeamBrief(ORGANIZATION, projects, failures.groups, changes.changes),))
+        section = TeamBrief(ORGANIZATION, projects, failures.groups, changes.changes, counts)
+        return Brief(failures, changes, (section,))
     teams = (ownership.team(team),) if team is not None else ownership.teams
-    sections = [_section(item, failures.groups, changes.changes) for item in teams]
+    sections = [_section(item, failures.groups, changes.changes, counts) for item in teams]
     if team is None:
         groups = tuple(g for g in failures.groups if not any(t.owns_failure(g) for t in teams))
         rest = tuple(c for c in changes.changes if not any(t.owns_change(c) for t in teams))
+        errors = tuple(item for item in counts if not any(t.owns_server_errors(item) for t in teams))
         owned = set().union(*(t.read_projects for t in teams))
         everything = failures.scope.projects | changes.scope.projects
-        sections.append(TeamBrief(UNASSIGNED, tuple(sorted(everything - owned)), groups, rest))
+        sections.append(TeamBrief(UNASSIGNED, tuple(sorted(everything - owned)), groups, rest, errors))
     return Brief(failures, changes, tuple(sections), team)
 
 
-def _section(team: Team, groups: Iterable[FailureGroup], changes: Iterable[ChangeEvent]) -> TeamBrief:
+def _section(
+    team: Team,
+    groups: Iterable[FailureGroup],
+    changes: Iterable[ChangeEvent],
+    counts: Iterable[ServerErrorCount],
+) -> TeamBrief:
     return TeamBrief(
         team.name,
         tuple(sorted(team.read_projects)),
         tuple(group for group in groups if team.owns_failure(group)),
         tuple(change for change in changes if team.owns_change(change)),
+        tuple(item for item in counts if team.owns_server_errors(item)),
     )

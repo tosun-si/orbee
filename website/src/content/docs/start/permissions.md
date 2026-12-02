@@ -1,6 +1,6 @@
 ---
 title: Permissions
-description: The four read permissions Orbee needs, the Orbee Reader role, and how to grant it.
+description: The five read permissions Orbee needs, the Orbee Reader role, and how to grant it.
 ---
 
 Every permission Orbee needs is a read. The list is the contract, short enough for a security team
@@ -11,6 +11,7 @@ to review:
 | `resourcemanager.projects.get` | list the projects under the parent |
 | `resourcemanager.folders.get` | list the folders, read the folders above a project |
 | `logging.logEntries.list` | read audit and workload logs |
+| `monitoring.timeSeries.list` | count the 5xx of the Cloud Run services, exact where the logs are cut |
 | `cloudasset.assets.searchAllIamPolicies` | list the IAM bindings of everything under the parent |
 
 Granted on the organization or a folder, they are inherited by every project below it. Reading
@@ -19,7 +20,7 @@ whole organization is too wide.
 
 ## The Orbee Reader role
 
-The four permissions make one custom role, **Orbee Reader**. Two ways to create and grant it:
+The five permissions make one custom role, **Orbee Reader**. Two ways to create and grant it:
 
 - `orbee doctor --member group:platform-team@example.com` prints the `gcloud` commands;
 - the [`org-setup`](https://github.com/tosun-si/orbee/tree/main/terraform/modules/org-setup)
@@ -37,7 +38,10 @@ module "orbee" {
 ```
 
 Prefer predefined roles? `parent_reader_access = "predefined_roles"` grants `roles/browser`,
-`roles/logging.viewer` and `roles/cloudasset.viewer` instead.
+`roles/logging.viewer`, `roles/monitoring.viewer` and `roles/cloudasset.viewer` instead.
+
+Without `monitoring.timeSeries.list` on a project, Orbee still answers from its logs and says that
+the project's 5xx were not counted.
 
 Granting is the one step that writes, done once by an administrator. Orbee itself never grants
 anything.

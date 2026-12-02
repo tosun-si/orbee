@@ -17,6 +17,7 @@ from orbee.core.coverage import CoverageReport
 from orbee.core.failures import FailuresReport, UnreachableProject
 from orbee.core.incident import IncidentReport, LeadStrength
 from orbee.core.permissions import CheckStatus, DoctorReport, grant_commands
+from orbee.core.requests import ServerErrors
 from orbee.core.scope import Scope
 
 _HEADLINE_WIDTH = 160
@@ -90,6 +91,50 @@ def failures_table(report: FailuresReport, console: Console) -> None:
             f"[yellow]Error entries cut at --limit for {', '.join(report.truncated_projects)}:[/] "
             "older failures may be missing; narrow --since or raise --limit."
         )
+    if report.server_errors is not None:
+        console.print()
+        _server_errors_table(report.server_errors, report, console)
+
+
+def _server_errors_table(counted: ServerErrors, report: FailuresReport, console: Console) -> None:
+    """Every 5xx answered, from the metrics: exact where the log entries read are a floor."""
+    window = ""
+    if counted.since > report.scope.since:
+        window = f", since {_fmt(counted.since)} UTC (metrics retention)"
+    console.print(f"[bold]5xx requests[/] counted by {escape(counted.source)}{window}")
+    if counted.counts:
+        read: dict[tuple[str, str, int], int] = {}
+        for group in report.groups:
+            failure = group.latest
+            if failure.http_status is not None:
+                key = (failure.project_id, failure.workload, failure.http_status)
+                read[key] = read.get(key, 0) + group.count
+        table = Table()
+        for column in ("Where", "Status", "Requests", "Log entries read"):
+            table.add_column(column, overflow="fold")
+        for item in counted.counts:
+            entries = read.get((item.project_id, item.service, item.status), 0)
+            cut = " [yellow](cut)[/]" if item.project_id in report.truncated_projects else ""
+            table.add_row(
+                f"{escape(item.project_id)}\n[dim]{escape(item.service)}[/]",
+                str(item.status),
+                f"{item.count:,}",
+                f"{entries:,}{cut}",
+            )
+        console.print(table)
+    else:
+        console.print("No 5xx answered by a Cloud Run service in the projects whose metrics could be read.")
+    _metrics_unreachable(counted, console)
+
+
+def _metrics_unreachable(counted: ServerErrors, console: Console) -> None:
+    """One line per reason: a role without the metrics permission leaves out many projects at once."""
+    by_reason: dict[str, list[str]] = {}
+    for item in counted.unreachable:
+        by_reason.setdefault(item.reason, []).append(item.project_id)
+    for why, projects in by_reason.items():
+        shown = ", ".join(projects[:5]) + (f" and {len(projects) - 5} more" if len(projects) > 5 else "")
+        console.print(f"[yellow]5xx not counted[/] for {escape(shown)}: {escape(why)} [dim](unknown, not absent)[/]")
 
 
 def coverage_table(report: CoverageReport, console: Console) -> None:
@@ -363,6 +408,8 @@ def brief_table(report: Brief, console: Console, max_failures: int = 5, max_sens
     failures, changes = report.failures, report.changes
     console.print(f"[bold]Sources[/]   {escape(failures.source)}")
     console.print(f"            {escape(changes.source)}")
+    if failures.server_errors is not None:
+        console.print(f"            {escape(failures.server_errors.source)}")
     under = failures.discovered_under or changes.discovered_under
     count = len(failures.scope.projects | changes.scope.projects)
     scope = f"team {report.team}, {count} projects" if report.team else f"{count} projects"
@@ -376,11 +423,17 @@ def brief_table(report: Brief, console: Console, max_failures: int = 5, max_sens
     for section in report.teams:
         if section.quiet:
             continue
+        requests = f" · {section.requests_failed:,} 5xx requests" if failures.server_errors is not None else ""
         console.print(
             f"[bold]{escape(section.name)}[/]  {section.failed_entries} failed entries in "
-            f"{len(section.failures)} groups · {len(section.changes)} changes · "
+            f"{len(section.failures)} groups{requests} · {len(section.changes)} changes · "
             f"[{'red' if section.sensitive else 'dim'}]{len(section.sensitive)} sensitive[/]"
         )
+        for item in section.server_errors[:max_failures]:
+            console.print(
+                f"  [red]✗[/] {escape(item.project_id)}/{escape(item.service)} {item.count:,} requests "
+                f"answered {item.status} [dim](Cloud Monitoring)[/]"
+            )
         for group in sorted(section.failures, key=lambda item: item.count, reverse=True)[:max_failures]:
             failure = group.latest
             console.print(
@@ -405,6 +458,8 @@ def brief_table(report: Brief, console: Console, max_failures: int = 5, max_sens
         console.print()
     if quiet:
         console.print(f"[dim]Quiet: {escape(', '.join(quiet))}[/]")
+    if failures.server_errors is not None:
+        _metrics_unreachable(failures.server_errors, console)
     if not report.complete:
         console.print(
             "[yellow]Incomplete:[/] projects unreadable, or failures or changes cut at the limit; -o json says which."

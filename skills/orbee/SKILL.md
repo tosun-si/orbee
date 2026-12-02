@@ -60,6 +60,8 @@ known: it splits the failures into episodes and ranks the changes around each st
 - State the source, the projects, the window (UTC) and the collection time.
 - `unreachable` projects and coverage blind spots are **unknown**, never healthy. `complete:
   false`, `truncated`, `start_uncertain`: say what may be missing.
+- Count 5xx with `requests` (Cloud Monitoring, exact), not `entries` (log entries read, a floor
+  when the project is truncated). A project in `server_errors.unreachable` was not counted.
 - A change close to a failure is a **lead to check**, with the evidence link of both: write
   "started 18 s after `UpdateService` on keycloak by <actor> — a strong lead", not "caused by".
 - Give the `evidence_url` of every fact you rely on, so a person can check it in the console.

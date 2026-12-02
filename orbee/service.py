@@ -18,9 +18,11 @@ from orbee.core.changes import NO_FILTER, ChangeFilter, ChangesReport
 from orbee.core.coverage import CoverageReport, build_coverage
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
 from orbee.core.failures import (
+    CLOUD_RUN,
     NO_FAILURE_FILTER,
     Failure,
     FailureFilter,
+    FailureKind,
     FailuresReport,
     UnreachableProject,
     group_failures,
@@ -35,8 +37,16 @@ from orbee.core.incident import (
     split_episodes,
 )
 from orbee.core.permissions import REQUIREMENTS, Check, DoctorReport, Target, evaluate
+from orbee.core.requests import ServerErrors, counted_since, keep
 from orbee.core.scope import Scope
-from orbee.ports import AuditEventSource, FailureSource, IamPolicySource, PermissionChecker, ProjectDirectory
+from orbee.ports import (
+    AuditEventSource,
+    FailureSource,
+    IamPolicySource,
+    PermissionChecker,
+    ProjectDirectory,
+    RequestMetrics,
+)
 
 
 def list_changes(
@@ -104,6 +114,7 @@ def list_failures(
     directory: ProjectDirectory | None = None,
     parent: str | None = None,
     match: FailureFilter = NO_FAILURE_FILTER,
+    metrics: RequestMetrics | None = None,
 ) -> FailuresReport:
     """What failed in the projects from `since` until now, grouped per task run, job execution or error.
 
@@ -111,6 +122,10 @@ def list_failures(
     are read at the source: a project that cannot be read is reported as unreachable, never as
     healthy, and the operation fails when none can be read. `limit` bounds the error entries
     kept for a project that has more: it is then reported as truncated.
+
+    With `metrics`, the 5xx of the Cloud Run services are also counted from their metrics, in
+    parallel: exact even where the logs are cut. A project whose metrics cannot be read is
+    reported with them; it never fails the answer.
     """
     if limit < 1:
         raise ValueError("limit must be at least 1")
@@ -123,8 +138,26 @@ def list_failures(
         if not named:
             raise InvalidScopeError(f"no active project found under {parent}")
         discovered_under = parent
-    report, _ = _read_failures(since, named, limit, source, clock, match, discovered_under)
-    return report
+    if metrics is None or match.service not in (None, CLOUD_RUN) or match.kind not in (None, FailureKind.REQUEST):
+        report, _ = _read_failures(since, named, limit, source, clock, match, discovered_under)
+        return report
+    collected_at = clock()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        counted = pool.submit(_server_errors, metrics, named, since, collected_at, match.workload)
+        report, _ = _read_failures(since, named, limit, source, lambda: collected_at, match, discovered_under)
+        return replace(report, server_errors=counted.result())
+
+
+def _server_errors(
+    metrics: RequestMetrics, projects: Iterable[str], since: datetime, until: datetime, workload: str | None
+) -> ServerErrors:
+    start = counted_since(since, until)
+    try:
+        read = metrics.server_errors(sorted(projects), start, until)
+    except SourceUnavailableError as exc:
+        unreachable = tuple(UnreachableProject(project, str(exc)) for project in sorted(projects))
+        return ServerErrors(metrics.description, start, until, (), unreachable)
+    return ServerErrors(metrics.description, start, until, keep(read.counts, workload), read.unreachable)
 
 
 def _read_failures(
@@ -449,6 +482,7 @@ def brief(
     failure_limit: int = 500,
     change_limit: int = 2000,
     audit_per_project: bool = True,
+    metrics: RequestMetrics | None = None,
 ) -> Brief:
     """The morning brief: what failed and what changed since `since`, per team, with the sensitive
     changes (IAM, keys, roles, organization policies, firewalls) called out.
@@ -470,6 +504,7 @@ def brief(
             clock=clock,
             directory=directory,
             parent=parent,
+            metrics=metrics,
         )
         changes = pool.submit(
             list_changes,
