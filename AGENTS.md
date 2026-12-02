@@ -11,7 +11,7 @@
 - **Project**: orbee — github.com/tosun-si/orbee
 - **Purpose**: read-only, cross-project view of a Google Cloud organization: what changed, what failed, who has access, with evidence
 - **Repo layout**: single Python package at the root, Terraform modules under `terraform/modules/`, the Agent Skill under `skills/orbee/`, the Claude Code plugin and its marketplace under `.claude-plugin/` (repo root = plugin root), the Starlight docs under `website/` (GitHub Pages)
-- **Releases**: bump `pyproject.toml` and `.claude-plugin/plugin.json` (version and the pinned `uvx orbee@X.Y.Z`) in the same commit and tag it right away: the marketplace serves the plugin from `main`, a pin ahead of PyPI breaks installs
+- **Releases**: bump `pyproject.toml` and `.claude-plugin/plugin.json` (version and the pinned `uvx orbee@X.Y.Z`) in the same commit and tag it right away: the marketplace serves the plugin from `main`, a pin ahead of PyPI breaks installs (checked by `.github/scripts/check-versions.sh` in the Plugin and Release workflows)
 
 ## Conventions — source of truth (referenced, NOT copied)
 
