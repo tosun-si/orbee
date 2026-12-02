@@ -44,9 +44,13 @@ and metrics.
 
 ## When the start is uncertain
 
-A noisy service can fill the read limit, and the real start of the episode falls outside it. The
-answer then says `start_uncertain`, and reads the changes from the start of the window instead of
-the visible start. Narrow `--since` or `--workload` to find the real start.
+Failures are read newest first, so a noisy outage fills the read limit with its last hours. Orbee
+then reads further back, up to four more times, until a quiet period of 30 minutes shows before
+the episode: its start is then known, even on a busy project.
+
+When the outage is longer than that, the answer says `start_uncertain` (on the answer and on the
+oldest episode), and reads the changes from the start of the window instead of the visible start.
+Narrow `--since` or `--workload` to find the real start.
 
 ## Exit code
 

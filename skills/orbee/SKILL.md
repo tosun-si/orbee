@@ -46,8 +46,8 @@ known: it splits the failures into episodes and ranks the changes around each st
     cross-cutting change (IAM, secret, network, database, API), inside or outside the project;
   - `excluded`: after the first failure; it may be the fix or the rollback, not the cause.
   Never upgrade a `possible` lead to strong, never call any lead "the cause".
-- `start_uncertain: true`: the failures were cut at the limit and the episode may have started
-  earlier; say so, and narrow `since` or `workload` to find the real start.
+- `start_uncertain: true`: Orbee read further back and still found no quiet period before the
+  episode: it may have started earlier; say so, and narrow `since` or `workload` to find the real start.
 - `changes_read_in` and `not_checked`: when no strong lead is found, say where Orbee looked and
   what it did not check, and suggest `related_projects` (the Shared VPC host, a project of shared
   secrets or databases) when the failure looks like network or database.

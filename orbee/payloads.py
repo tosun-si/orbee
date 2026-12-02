@@ -256,6 +256,7 @@ def incident(
                 "groups": len(episode.groups),
                 "entries": sum(group.count for group in episode.groups),
                 "investigated": episode is report.episode,
+                "start_uncertain": report.cut_at_start(episode),
                 "analyzed": leads_of_episode is not None,
                 "top_lead": _top_lead(leads_of_episode or ()),
             }
@@ -272,7 +273,8 @@ def incident(
         "strong: changes a failing workload <= 15 min before the start; possible: changes it earlier, changes "
         "another workload of the project <= 15 min before, or a cross-cutting change of the project (IAM, secret, "
         "network, database, API); excluded: after the start (shown: 3 closest). start_uncertain: the failures were "
-        "cut, the episode may have started earlier, so changes are read from the start of the window. "
+        "cut and read further back without reaching a quiet period before this episode: it may have started "
+        "earlier, so its changes are read from the start of the window. "
         "Leads are hypotheses to check, never causes.",
         "lead_counts": counts,
         "leads": [

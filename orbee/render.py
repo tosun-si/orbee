@@ -334,8 +334,8 @@ def incident_table(report: IncidentReport, console: Console) -> None:
         console.print(f"\n[yellow]Access not read[/]: {escape(report.access_error)}")
     if report.start_uncertain:
         console.print(
-            "\n[yellow]Start uncertain:[/] the failures were cut at the limit, the episode may have started "
-            "earlier; narrow --since or --workload."
+            "\n[yellow]Start uncertain:[/] the failures were cut and read further back without reaching a quiet "
+            "period: the episode may have started earlier; narrow --since or --workload."
         )
     if not report.complete:
         console.print(
