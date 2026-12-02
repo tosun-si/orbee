@@ -81,14 +81,14 @@ def favicon_mark(ink: str) -> str:
 
 # "orbee" as monoline strokes, like the mark's lines: no font needed, renders the same everywhere.
 # Baseline y=100, x-height 56 (bowls of radius 28 around y=72), ascender y=8. Drawn: x -7..361, y 1..107.
-WORD = '''<g class="ink" fill="none" stroke="{ink}" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
+WORD = """<g class="ink" fill="none" stroke="{ink}" stroke-width="13" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="28" cy="72" r="28"/>
     <path d="M80 100 V60 Q80 44 110 44"/>
     <path d="M134 8 V100"/>
     <circle cx="162" cy="72" r="28"/>
     <path d="M212 72 H268 A28 28 0 1 0 261.4 90"/>
     <path d="M288 72 H344 A28 28 0 1 0 337.4 90"/>
-  </g>'''
+  </g>"""
 
 
 def word(ink: str) -> str:
