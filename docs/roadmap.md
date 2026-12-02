@@ -2,52 +2,66 @@
 
 Orbee grows by the questions it can answer reliably, not by the number of GCP services it
 touches. A capability ships when its answer carries scope, freshness, evidence and its blind
-spots.
+spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releases).
 
-## v0.1: what changed
+## Released
 
-- [x] `org-setup` Terraform module: aggregated sink of Admin Activity audit logs to BigQuery
-- [x] `orbee changes`: changes across projects, filtered by window and project, with evidence links
-- [x] Cloud Logging audit source by default (no setup, 400 days), BigQuery sink as `--source bigquery`
+### v0.1.0: what changed, what failed, who has access
+
+- [x] `orbee changes`: changes across projects from the Admin Activity audit logs in Cloud Logging
+      (no setup, 400 days), filtered by window, project, method, resource and actor, with evidence links
+- [x] Long windows over a whole organization read in time slices, 5 projects per call, within the
+      Logging read quota; noise (Apigee status reports, Cloud SQL connects) left out
+- [x] `--source bigquery`: the same changes from an aggregated sink (`org-setup` module, export off by default)
+- [x] `orbee failures`: Cloud Run (5xx, container failures, application errors, job executions),
+      failed BigQuery jobs, Cloud Composer (Airflow) tasks, DAG imports and components; noisy
+      projects cut and reported, access checked with testIamPermissions
 - [x] `orbee coverage`: projects under the parent, last change, readable logs; blind spots flagged
-- [x] `orbee failures`: Cloud Composer (Airflow) task, DAG import and component errors, read at the source
-- [x] `orbee failures` on Cloud Run: 5xx requests, container failures, application errors, job executions
-- [x] Batched Cloud Logging reads (50 projects per call), noisy projects cut and reported, access checked with testIamPermissions
-- [ ] 5xx counts from Cloud Monitoring (request_count) rather than counted log entries, exact even when a service is noisy
+- [x] `orbee access`: every direct IAM binding under the parent (searchAllIamPolicies), filtered by
+      member, role and resource, with its risks (public, basic role to a person, external)
+- [x] `orbee doctor` and the Orbee Reader custom role: four read permissions on the parent, kept in
+      sync with the code
+- [x] `orbee incident`: failures split into episodes, the changes around each start ranked as leads
+      by a stated rule, the access to the failing workloads
+- [x] MCP server (`orbee mcp`, stdio) with answers sized for an agent: summaries, filters, compact fields
+- [x] Published on PyPI with Trusted Publishing
+
+### v0.2.0: incidents beyond the project, for AI agents
+
+- [x] Changes outside the project in `orbee incident`: the folders and organization above it, the
+      related projects named by the caller (Shared VPC host, shared secrets)
+- [x] The best lead of every episode, changes read per episode on busy projects
+- [x] Claude Code plugin (marketplace in this repo) and the `orbee` Agent Skill
+- [x] Documentation site: [tosun-si.github.io/orbee](https://tosun-si.github.io/orbee/)
+
+## Next
+
+### v0.3: a reliable incident start, the morning brief
+
+- [ ] Incident start found on noisy projects: failures read oldest first around the episode, so
+      `start_uncertain` only remains when the window itself is cut
+- [ ] `orbee brief`: failures, changes and sensitive IAM changes since yesterday, per team
+- [ ] Ownership file: team ↔ projects ↔ services, so questions use team names
+
+### v0.4: deeper answers
+
+- [ ] 5xx counts from Cloud Monitoring (request_count) rather than counted log entries, exact even
+      when a service is noisy; metrics around an incident start (requests, latency, instances)
+- [ ] Inherited bindings and nested groups expanded (Policy Analyzer, Cloud Identity): "can X
+      access Y", through which group or parent
+- [ ] Related projects of an incident found without being named (Shared VPC host from Compute)
+
+### Backlog
+
 - [ ] Dataflow job failures
-- [x] Orbee Reader custom role: three read permissions on the parent, kept in sync with the code
+- [ ] Brief delivered to a Slack webhook (scheduled Cloud Run job)
 - [ ] Projects mode without parent: projects listed in a config file, coverage on that list
 - [ ] Existing sink mode: read an audit dataset or log bucket the organization already exports to
 - [ ] Change noise filter configurable (methods left out are fixed in `orbee.core.changes.NOT_CHANGES` today)
-- [x] MCP server (`orbee mcp`, stdio) exposing the same use cases to Claude Code, Gemini CLI and other MCP clients
-- [ ] Release to PyPI
-
-## v0.2: morning brief
-
-- [ ] `orbee brief`: failures, changes and sensitive IAM changes since yesterday, per team
-- [ ] Ownership file: team ↔ projects ↔ services, so questions use team names
-- [ ] Delivery to a Slack webhook (scheduled Cloud Run job)
-
-## v0.3: access
-
-- [x] `orbee access`: every direct IAM binding under the parent (searchAllIamPolicies), filtered by
-      member, role and resource, with its risks (public, basic role to a person, external)
-- [ ] Inherited bindings and nested groups expanded (Policy Analyzer, Cloud Identity): "can X
-      access Y", through which group or parent
 - [ ] Cloud Asset Inventory export of IAM policies to BigQuery, with daily snapshots and diffs
-- [x] `orbee doctor`: the permissions Orbee misses per source, and the commands that grant them
 
 Declared bindings only: IAM conditions are shown, not evaluated; deny policies and principal
 access boundaries are out of scope until stated otherwise.
-
-## v0.4: incidents
-
-- [x] `orbee incident` / `investigate_incident`: failures split into episodes, the changes around
-      each start ranked as leads by a stated rule, the access to the failing workloads
-- [x] Changes outside the project: the folders and organization above it, related projects named by
-      the caller (Shared VPC host, shared secrets)
-- [ ] Related projects found without being named (Shared VPC host from Compute, needs a permission)
-- [ ] Metrics around the start (request count, latency, instances) from Cloud Monitoring
 
 ## Later, driven by real requests
 
