@@ -1,0 +1,62 @@
+{
+  "name": "orbee",
+  "version": "0.2.0",
+  "displayName": "Orbee",
+  "description": "Ask what changed, what failed, who has access and what happened to a service across a Google Cloud organization: the Orbee MCP server (read-only) and a skill to use it with evidence.",
+  "author": {
+    "name": "Mazlum Tosun",
+    "url": "https://github.com/tosun-si"
+  },
+  "homepage": "https://github.com/tosun-si/orbee",
+  "repository": "https://github.com/tosun-si/orbee",
+  "license": "Apache-2.0",
+  "keywords": [
+    "google-cloud",
+    "gcp",
+    "incident",
+    "audit-logs",
+    "iam",
+    "cloud-run",
+    "bigquery",
+    "sre",
+    "mcp"
+  ],
+  "userConfig": {
+    "project": {
+      "type": "string",
+      "title": "GCP project for Orbee's API calls",
+      "description": "ORBEE_PROJECT: the project Cloud Logging and Cloud Asset calls are billed to (Logging and Cloud Asset APIs enabled).",
+      "required": true
+    },
+    "parent": {
+      "type": "string",
+      "title": "Organization or folder to cover",
+      "description": "ORBEE_PARENT: organizations/<number>, folders/<number>, or the organization number.",
+      "required": true
+    }
+  },
+  "mcpServers": {
+    "orbee": {
+      "command": "uvx",
+      "args": [
+        "orbee@0.2.0",
+        "mcp"
+      ],
+      "env": {
+        "ORBEE_PROJECT": "${user_config.project}",
+        "ORBEE_PARENT": "${user_config.parent}"
+      }
+    }
+  },
+  "network": {
+    "hosts": [
+      "logging.googleapis.com",
+      "cloudasset.googleapis.com",
+      "cloudresourcemanager.googleapis.com",
+      "bigquery.googleapis.com",
+      "oauth2.googleapis.com",
+      "pypi.org",
+      "files.pythonhosted.org"
+    ]
+  }
+}

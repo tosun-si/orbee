@@ -1,0 +1,14 @@
+{
+  "name": "orbee",
+  "description": "Orbee: a read-only, cross-project view of a Google Cloud organization for AI agents.",
+  "owner": { "name": "Mazlum Tosun", "url": "https://github.com/tosun-si" },
+  "plugins": [
+    {
+      "name": "orbee",
+      "source": "./",
+      "description": "The Orbee MCP server and the skill to answer what changed, what failed, who has access and what happened to a service, with evidence.",
+      "category": "devops",
+      "tags": ["google-cloud", "incident", "iam", "mcp"]
+    }
+  ]
+}

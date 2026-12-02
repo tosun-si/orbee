@@ -1,0 +1,70 @@
+---
+name: orbee
+description: How to answer questions about a Google Cloud organization with the Orbee MCP tools (investigate_incident, list_failures, list_changes, list_access, coverage, doctor) — what changed, what failed, who has access, what happened to a service — with evidence and without claiming causes. Use when the Orbee MCP server is connected and the user asks about incidents, errors, 5xx, failed jobs, deployments, IAM changes, public or external access, or blind spots across GCP projects.
+license: Apache-2.0
+compatibility: Needs the Orbee MCP server (`uvx orbee mcp`, PyPI package orbee) with ORBEE_PROJECT and ORBEE_PARENT set, and the Orbee Reader role on the organization.
+---
+
+# Using Orbee
+
+Orbee reads a Google Cloud organization at the source: Admin Activity audit logs (changes), workload
+logs (Cloud Run, BigQuery, Composer failures), IAM policies (access). It is read-only. Every answer
+carries its source, window and blind spots: your job is to keep them in what you tell the user.
+
+## Pick the tool by the question
+
+| The user asks | Start with |
+|---|---|
+| "What happened to <service>?", "why did <service> fail?" | `investigate_incident` (project + workload), one call |
+| "What failed this week?", "any errors?" | `list_failures`, then `investigate_incident` per failing workload |
+| "What changed?", "who changed <thing>?", "who granted <role>?" | `list_changes` with `method`, `resource` or `actor` |
+| "Who has access to <thing>?", "anything public or external?" | `list_access` (`risky_only` for risks) |
+| "Can I trust this?", "is this everything?" | `coverage` |
+| A tool says a source is unreachable or a permission is missing | `doctor`, and relay its grant commands |
+
+Prefer `investigate_incident` to `list_failures` + `list_changes` whenever a failing workload is
+known: it splits the failures into episodes and ranks the changes around each start in one call.
+
+## Narrow before you widen
+
+- Filter at the source: `service`, `kind` (`request` for 5xx, `job` for BigQuery), `workload` on
+  `list_failures`; `method`, `resource`, `actor` on `list_changes`; `member`, `role`, `resource` on
+  `list_access`. Raising `limit` or `max_groups` is the last resort.
+- Read `summary` first (`list_failures`, `list_changes`): it counts everything, then zoom in.
+- For "what changed before this failure", call `list_changes` with `until` = the failure's
+  `first_seen` and `since` = `1h`, on its project — never a week of the whole organization.
+- A long window over every project takes up to a minute: name the projects when you know them.
+
+## Read an incident answer
+
+- `episodes`: failures more than 30 minutes apart are separate incidents. Read **every**
+  `episodes[].top_lead` before saying that no change preceded the failures — the latest episode is
+  often a small aftershock of an earlier one. Call again with `at` to detail another episode.
+- `leads` follow `lead_rule`. Report each lead with **the strength the tool gave**:
+  - `strong`: a change of the failing workload at most 15 minutes before the first failure;
+  - `possible`: earlier, another workload of the project just before (a dependency), or a
+    cross-cutting change (IAM, secret, network, database, API), inside or outside the project;
+  - `excluded`: after the first failure; it may be the fix or the rollback, not the cause.
+  Never upgrade a `possible` lead to strong, never call any lead "the cause".
+- `start_uncertain: true`: the failures were cut at the limit and the episode may have started
+  earlier; say so, and narrow `since` or `workload` to find the real start.
+- `changes_read_in` and `not_checked`: when no strong lead is found, say where Orbee looked and
+  what it did not check, and suggest `related_projects` (the Shared VPC host, a project of shared
+  secrets or databases) when the failure looks like network or database.
+- `access`: who can reach the failing workload; `allUsers` means customers saw the errors.
+
+## The answer contract, in every reply
+
+- State the source, the projects, the window (UTC) and the collection time.
+- `unreachable` projects and coverage blind spots are **unknown**, never healthy. `complete:
+  false`, `truncated`, `start_uncertain`: say what may be missing.
+- A change close to a failure is a **lead to check**, with the evidence link of both: write
+  "started 18 s after `UpdateService` on keycloak by <actor> — a strong lead", not "caused by".
+- Give the `evidence_url` of every fact you rely on, so a person can check it in the console.
+- Access findings name real people and exposures: report them plainly, do not speculate about
+  intent.
+
+## When a tool fails
+
+A tool error names the missing permission or the unreadable source. Relay it as is, then call
+`doctor` for the grant commands. An error is an answer ("I cannot see X"), not an empty result.

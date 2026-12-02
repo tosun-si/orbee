@@ -215,6 +215,20 @@ Granting these roles is the one step that writes, done once by an administrator:
 prints the commands, and the `org-setup` module does it in Terraform (`export_audit_logs` left
 off: the role and its bindings, nothing else).
 
+## Claude Code plugin
+
+The plugin bundles the MCP server and the `orbee` skill, which teaches the agent to pick the right
+tool, narrow before widening, read every episode of an incident and keep the answer contract:
+
+```
+/plugin install orbee --marketplace tosun-si/orbee
+```
+
+Claude Code asks for the project (`ORBEE_PROJECT`) and the organization or folder (`ORBEE_PARENT`)
+when the plugin is enabled; `claude plugin configure orbee` changes them. It runs `uvx orbee mcp`:
+[uv](https://docs.astral.sh/uv/) must be installed. The skill alone, for other agents that read
+[Agent Skills](https://agentskills.io), is [`skills/orbee`](skills/orbee/SKILL.md).
+
 ## MCP server
 
 `orbee mcp` serves the same questions as read-only MCP tools over stdio: `list_changes`,
