@@ -179,8 +179,10 @@ start of an episode becomes a lead, ranked by a rule anyone can check:
 Besides the project, the changes of the folders and organization above it are read, and those of
 the projects named with `--related` (a Shared VPC host, a project of shared secrets): a change
 there is possible when it is cross-cutting (network, IAM, secret, database, API), unlikely
-otherwise. Leads are hypotheses, never causes. The answer lists where it read the changes and
-what it did not check: other projects, metrics. When a noisy outage fills the read limit, older
+otherwise. Leads are hypotheses, never causes. For the failing Cloud Run services, the metrics
+around the start come with them (Cloud Monitoring): requests, 5xx, p95 latency and instances before
+and after the first failure, and when the 5xx began per the metrics. The answer lists where it read
+the changes and what it did not check: other projects, CPU and memory. When a noisy outage fills the read limit, older
 failures are read until a quiet period shows its start; when it stays cut, the start is marked
 uncertain, bounded by the first failure of the window, and the changes are read from the window's start.
 

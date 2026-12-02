@@ -54,6 +54,8 @@ known: it splits the failures into episodes and ranks the changes around each st
   what it did not check, and suggest `related_projects` (the Shared VPC host, a project of shared
   secrets or databases) when the failure looks like network or database.
 - `access`: who can reach the failing workload; `allUsers` means customers saw the errors.
+- `metrics`: compare `before` and `after` (traffic, 5xx, p95, instances). An `errors_start` earlier
+  than `first_failure` is the better start: read the changes before it (`at`, `lookback`).
 
 ## The answer contract, in every reply
 
