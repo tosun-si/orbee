@@ -15,9 +15,9 @@ from orbee.core.changes import ChangeEvent, ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.evidence import entry_url, iam_page_url, log_entry_url
 from orbee.core.failures import FailureGroup, FailuresReport
-from orbee.core.incident import IncidentReport, Lead, LeadStrength
+from orbee.core.incident import IncidentReport, Lead, LeadStrength, MetricsAtStart
 from orbee.core.permissions import DoctorReport, grant_commands
-from orbee.core.requests import ServerErrorCount, ServerErrors
+from orbee.core.requests import Phase, ServerErrorCount, ServerErrors
 
 
 def changes(report: ChangesReport, *, compact: bool = False) -> dict[str, Any]:
@@ -251,12 +251,69 @@ def _not_checked(report: IncidentReport) -> list[str]:
     gaps = ["changes in projects not named in related_projects: a Shared VPC host, shared secrets or databases"]
     if report.ancestors_error is not None:
         gaps.append(f"changes on the folders and organization above the project ({report.ancestors_error})")
-    gaps.append("metrics: latency, CPU, memory, instance count")
+    if report.metrics_source is None:
+        gaps.append("metrics: requests, latency, instances, CPU, memory")
+    else:
+        gaps.append("metrics: CPU, memory; and requests, latency, instances of workloads other than Cloud Run services")
+    gaps += [f"metrics of {error}" for error in report.metrics_errors]
     return gaps
 
 
+def _incident_metrics(report: IncidentReport, max_points: int) -> dict[str, Any] | None:
+    """The metrics of each Cloud Run service against the start, and the steps closest to it."""
+    if report.metrics_source is None:
+        return None
+    start = report.first_failure
+    return {
+        "source": report.metrics_source,
+        "rule": "before: from the first step read to the first failure logged; after: from it to the last step. "
+        "requests_per_minute is the mean, latency_p95_ms the highest p95 of a step, max_instances the most "
+        "instances of a step. errors_start: when the 5xx started per the metrics (steps less than 30 min apart "
+        "are one run), at the step's precision; earlier than first_failure when the logs were cut or the first "
+        "5xx were not logged. failing_from_first_step: the 5xx started before the steps read.",
+        "services": [_service_metrics(item, start, max_points) for item in report.metrics_at_start()],
+        "errors": list(report.metrics_errors),
+    }
+
+
+def _service_metrics(item: MetricsAtStart, start: datetime | None, max_points: int) -> dict[str, Any]:
+    metrics = item.metrics
+    points = metrics.points
+    if start is not None and len(points) > max_points:
+        points = tuple(
+            sorted(sorted(points, key=lambda p: abs((p.at - start).total_seconds()))[:max_points], key=lambda p: p.at)
+        )
+    return {
+        "project_id": metrics.project_id,
+        "service": metrics.service,
+        "since": metrics.since.isoformat(),
+        "until": metrics.until.isoformat(),
+        "step_seconds": int(metrics.step.total_seconds()),
+        "errors_start": item.errors_start.isoformat() if item.errors_start else None,
+        "failing_from_first_step": item.failing_from_first_step,
+        "before": _phase(item.before),
+        "after": _phase(item.after),
+        "point_fields": ["end", "requests", "5xx", "latency_p95_ms", "instances"],
+        "points": [
+            [point.at.isoformat(), point.requests, point.server_errors, point.latency_p95_ms, point.instances]
+            for point in points
+        ],
+    }
+
+
+def _phase(phase: Phase | None) -> dict[str, Any] | None:
+    if phase is None:
+        return None
+    return {
+        "requests_per_minute": phase.requests_per_minute,
+        "server_errors": phase.server_errors,
+        "latency_p95_ms": phase.latency_p95_ms,
+        "max_instances": phase.max_instances,
+    }
+
+
 def incident(
-    report: IncidentReport, *, max_leads: int = 10, max_groups: int = 20, max_timeline: int = 40
+    report: IncidentReport, *, max_leads: int = 10, max_groups: int = 20, max_timeline: int = 40, max_points: int = 60
 ) -> dict[str, Any]:
     """One incident for an agent: the failures, the ranked leads, a merged timeline and the access
     context, with the sources, windows and what was not checked. Leads are hypotheses, ranked by a rule.
@@ -271,7 +328,9 @@ def incident(
     payload: dict[str, Any] = {
         "project": report.project,
         "workload": report.workload,
-        "sources": [failures_report.source] + ([changes_report.source] if changes_report else []),
+        "sources": [failures_report.source]
+        + ([changes_report.source] if changes_report else [])
+        + ([report.metrics_source] if report.metrics_source else []),
         "failures_since": failures_report.scope.since.isoformat(),
         "changes_since": changes_report.scope.since.isoformat() if changes_report else None,
         "until": failures_report.scope.until.isoformat(),
@@ -344,6 +403,7 @@ def incident(
         "access_error": report.access_error,
         "changes_read_in": list(report.changes_read_in),
         "not_checked": _not_checked(report),
+        "metrics": _incident_metrics(report, max_points),
     }
     if report.episode is None:
         payload["note"] = (

@@ -73,3 +73,85 @@ def keep(counts: Iterable[ServerErrorCount], workload: str | None) -> tuple[Serv
     """The counts of the services whose name contains `workload` (any case), most requests first."""
     kept = [item for item in counts if workload is None or workload.lower() in item.service.lower()]
     return tuple(sorted(kept, key=lambda item: (-item.count, item.project_id, item.service, item.status)))
+
+
+MAX_POINTS = 360
+"""Steps per service around an incident: one minute over six hours, coarser beyond."""
+
+
+def step_for(since: datetime, until: datetime) -> timedelta:
+    """One minute, or whole minutes coarse enough to keep MAX_POINTS steps."""
+    minutes = max(1, -(-int((until - since).total_seconds()) // (60 * MAX_POINTS)))
+    return timedelta(minutes=minutes)
+
+
+@dataclass(frozen=True, slots=True)
+class MetricPoint:
+    """One step of a Cloud Run service: requests and 5xx answered, p95 latency, most instances.
+
+    `at` is the end of the step. Latency and instances are None when the service reported none.
+    """
+
+    at: datetime
+    requests: int = 0
+    server_errors: int = 0
+    latency_p95_ms: float | None = None
+    instances: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Phase:
+    """A stretch of steps summed up: before or after the start of an incident."""
+
+    requests_per_minute: float
+    server_errors: int
+    latency_p95_ms: float | None
+    """The highest p95 of its steps."""
+    max_instances: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ServiceMetrics:
+    """The metrics of one Cloud Run service around the start of an incident, step by step in time order."""
+
+    project_id: str
+    service: str
+    since: datetime
+    until: datetime
+    step: timedelta
+    points: tuple[MetricPoint, ...]
+
+    def phase(self, since: datetime, until: datetime) -> Phase | None:
+        """The steps ending in (since, until]; None when there is none."""
+        points = [point for point in self.points if since < point.at <= until]
+        if not points:
+            return None
+        minutes = max((until - since).total_seconds() / 60, self.step.total_seconds() / 60)
+        latencies = [point.latency_p95_ms for point in points if point.latency_p95_ms is not None]
+        instances = [point.instances for point in points if point.instances is not None]
+        return Phase(
+            requests_per_minute=round(sum(point.requests for point in points) / minutes, 1),
+            server_errors=sum(point.server_errors for point in points),
+            latency_p95_ms=max(latencies, default=None),
+            max_instances=max(instances, default=None),
+        )
+
+    def errors_start(self, before: datetime, gap: timedelta) -> datetime | None:
+        """The start of the run of 5xx steps going on at `before`, or the last one ended before it:
+        5xx steps less than `gap` apart are one run. None without any 5xx up to `before`."""
+        start: datetime | None = None
+        previous: datetime | None = None
+        for point in self.points:
+            if point.at - self.step >= before:
+                break
+            if point.server_errors <= 0:
+                continue
+            if previous is None or point.at - previous > gap:
+                start = point.at - self.step
+            previous = point.at
+        return start
+
+    def failing_from_first_step(self, before: datetime, gap: timedelta) -> bool:
+        """The 5xx run at `before` starts at the first step read: it may have started earlier."""
+        start = self.errors_start(before, gap)
+        return start is not None and start <= self.since

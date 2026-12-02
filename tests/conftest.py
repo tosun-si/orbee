@@ -20,7 +20,7 @@ from orbee.core.failures import (
     composer_kind,
 )
 from orbee.core.permissions import Target
-from orbee.core.requests import ServerErrorCount, ServerErrorRead
+from orbee.core.requests import MetricPoint, ServerErrorCount, ServerErrorRead, ServiceMetrics
 from orbee.core.scope import Scope
 
 NOW = datetime(2026, 10, 24, 8, 0, tzinfo=UTC)
@@ -157,11 +157,21 @@ class FakeRequestMetrics:
         counts: list[ServerErrorCount] | None = None,
         unreachable: frozenset[str] = frozenset(),
         unavailable: bool = False,
+        points: dict[str, list[MetricPoint]] | None = None,
     ) -> None:
         self._counts = counts or []
         self._unreachable = unreachable
         self._unavailable = unavailable
+        self._points = points or {}
         self.windows: list[tuple[datetime, datetime]] = []
+        self.around_calls: list[tuple[str, str, datetime, datetime, timedelta]] = []
+
+    def around(self, project: str, service: str, since: datetime, until: datetime, step: timedelta) -> ServiceMetrics:
+        if self._unavailable or project in self._unreachable:
+            raise SourceUnavailableError(f"cannot read the metrics of {project}")
+        self.around_calls.append((project, service, since, until, step))
+        kept = tuple(point for point in self._points.get(service, []) if since < point.at <= until)
+        return ServiceMetrics(project, service, since, until, step, kept)
 
     def server_errors(self, projects: Sequence[str], since: datetime, until: datetime) -> ServerErrorRead:
         if self._unavailable:

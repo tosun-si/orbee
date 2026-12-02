@@ -40,7 +40,31 @@ Besides the project, Orbee reads the changes of the folders and organization abo
 organization IAM binding, a policy) and of the projects passed with `--related`: a Shared VPC host,
 a project of shared secrets or databases. A change there is possible when it is cross-cutting,
 unlikely otherwise. The answer lists where it read, and what it did not check: other projects,
-and metrics.
+CPU and memory.
+
+## Metrics around the start
+
+For the Cloud Run services failing in the episode (the three with the most errors), Orbee reads
+their metrics in Cloud Monitoring from `--lookback` before the start to `--lookback` after, one-minute
+steps, in parallel with the changes:
+
+```
+Metrics  checkout (Cloud Monitoring (...), 1 min steps, 2026-11-27 21:30:00 → 2026-11-27 23:30:00 UTC)
+  before the start  118.4 req/min · 0 5xx · p95 92 ms · 3 instances max
+  after the start   96.7 req/min · 4,210 5xx · p95 3,120 ms · 12 instances max
+  5xx started 2026-11-27 22:24:00 UTC per the metrics, 6 min before the first failure logged
+```
+
+- **before / after**: requests per minute, 5xx, the worst p95 latency and the most instances, on
+  each side of the first failure logged;
+- **5xx started**: when the 5xx began per the metrics. It is earlier than the first failure logged
+  when the logs were cut, or when the first errors were not logged at `ERROR`. On an uncertain
+  start, the metrics are read from the window's first failure, coarser steps beyond six hours, and
+  `failing_from_first_step` says the 5xx began before the steps read.
+
+Metrics are context, like access: a service whose metrics cannot be read is reported under
+`not_checked`, and the rest of the answer stands. They need `monitoring.timeSeries.list`, part of
+the [Orbee Reader role](../../start/permissions/).
 
 ## When the start is uncertain
 

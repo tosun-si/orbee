@@ -15,9 +15,9 @@ from orbee.core.brief import Brief
 from orbee.core.changes import ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.failures import FailuresReport, UnreachableProject
-from orbee.core.incident import IncidentReport, LeadStrength
+from orbee.core.incident import IncidentReport, LeadStrength, MetricsAtStart
 from orbee.core.permissions import CheckStatus, DoctorReport, grant_commands
-from orbee.core.requests import ServerErrors
+from orbee.core.requests import Phase, ServerErrors
 from orbee.core.scope import Scope
 
 _HEADLINE_WIDTH = 160
@@ -307,11 +307,47 @@ _LEAD_STYLE = {
 }
 
 
+def _incident_metrics(report: IncidentReport, console: Console) -> None:
+    if report.metrics_source is None or report.first_failure is None:
+        return
+    for item in report.metrics_at_start():
+        metrics = item.metrics
+        step = int(metrics.step.total_seconds() // 60)
+        console.print(
+            f"\n[bold]Metrics[/]  {escape(metrics.service)} [dim]({escape(report.metrics_source)}, "
+            f"{step} min steps, {_fmt(metrics.since)} → {_fmt(metrics.until)} UTC)[/]"
+        )
+        console.print(f"  before the start  {_phase_line(item.before)}")
+        console.print(f"  after the start   {_phase_line(item.after)}")
+        console.print(f"  {_errors_start_line(item, report.first_failure)}")
+    for error in report.metrics_errors:
+        console.print(f"\n[yellow]Metrics not read[/]: {escape(error)}")
+
+
+def _phase_line(phase: Phase | None) -> str:
+    if phase is None:
+        return "[dim]no data point: no request and no instance reported[/]"
+    latency = f"p95 {phase.latency_p95_ms:,.0f} ms" if phase.latency_p95_ms is not None else "p95 unknown"
+    instances = f"{phase.max_instances} instances max" if phase.max_instances is not None else "instances unknown"
+    return f"{phase.requests_per_minute:,} req/min · {phase.server_errors:,} 5xx · {latency} · {instances}"
+
+
+def _errors_start_line(item: MetricsAtStart, first_failure: datetime) -> str:
+    if item.errors_start is None:
+        return "[dim]no 5xx in the metrics before the first failure logged[/]"
+    if item.failing_from_first_step:
+        return f"[yellow]5xx from the first step read ({_fmt(item.errors_start)} UTC): the start is earlier[/]"
+    lead = (first_failure - item.errors_start).total_seconds()
+    when = f"{lead / 60:.0f} min before the first failure logged" if lead >= 60 else "with the first failure logged"
+    return f"5xx started {_fmt(item.errors_start)} UTC per the metrics, {when}"
+
+
 def incident_table(report: IncidentReport, console: Console) -> None:
     failures = report.failures
     subject = f"{report.project} / {report.workload}" if report.workload else report.project
     console.print(f"[bold]Incident[/]  {escape(subject)}")
-    for source in [failures.source] + ([report.changes.source] if report.changes else []):
+    sources = [failures.source] + ([report.changes.source] if report.changes else [])
+    for source in sources + ([report.metrics_source] if report.metrics_source else []):
         console.print(f"[bold]Source[/]    {escape(source)}")
     console.print(f"[bold]Collected[/] {_fmt(failures.collected_at)} UTC")
     for item in failures.unreachable:
@@ -370,6 +406,8 @@ def incident_table(report: IncidentReport, console: Console) -> None:
         console.print(
             f"[dim]{unlikely} other changes of the project, unrelated by their method: -o json lists them.[/]"
         )
+
+    _incident_metrics(report, console)
 
     if report.access:
         console.print("\n[bold]Access[/]")

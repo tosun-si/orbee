@@ -224,6 +224,7 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
                 iam=iam_policy_source() if parent else None,
                 parent=parent,
                 logs=None if on_bigquery else failure_source(),
+                metrics=request_metrics(),
             )
         ),
         brief=lambda since, team=None, owners=None: service.brief(

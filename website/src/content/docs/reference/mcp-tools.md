@@ -35,7 +35,9 @@ changes around the start of each ranked as leads, the access to the failing work
 | `related_projects` | none | also read the changes of these projects: a Shared VPC host, shared secrets or databases |
 
 Returns `episodes` (each with `top_lead`), `leads` and a `timeline` for the detailed episode,
-`lead_rule`, `access`, `changes_read_in`, `not_checked` and `start_uncertain`.
+`lead_rule`, `access`, `changes_read_in`, `not_checked` and `start_uncertain`. `metrics` gives,
+for the failing Cloud Run services, `before` and `after` the start (requests per minute, 5xx, p95
+latency, instances), `errors_start` per the metrics and the steps closest to the start.
 
 ## list_failures
 

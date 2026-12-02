@@ -47,7 +47,8 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 
 - [x] 5xx counts from Cloud Monitoring (request_count) beside the log entries read, exact even
       when a service is noisy, in `orbee failures` and `orbee brief`
-- [ ] Metrics around an incident start (requests, latency, instances)
+- [x] Metrics around an incident start: requests, 5xx, p95 latency and instances of the failing Cloud
+      Run services, before and after, and when the 5xx began per the metrics
 - [ ] Inherited bindings and nested groups expanded (Policy Analyzer, Cloud Identity): "can X
       access Y", through which group or parent
 - [ ] Related projects of an incident found without being named (Shared VPC host from Compute)

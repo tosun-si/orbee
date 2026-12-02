@@ -16,7 +16,8 @@ from enum import StrEnum
 
 from orbee.core.access import Grant
 from orbee.core.changes import ChangeEvent, ChangesReport
-from orbee.core.failures import Failure, FailureGroup, FailuresReport, group_failures
+from orbee.core.failures import CLOUD_RUN, Failure, FailureGroup, FailuresReport, group_failures
+from orbee.core.requests import Phase, ServiceMetrics
 
 EPISODE_GAP = timedelta(minutes=30)
 """Failures further apart than this, with nothing failing in between, are separate episodes."""
@@ -26,6 +27,9 @@ AFTER_START = timedelta(minutes=15)
 
 MAX_EPISODES = 15
 """Episodes that get their leads, the most recent first; older ones are listed, not analyzed."""
+
+MAX_METRIC_SERVICES = 3
+"""Cloud Run services of an episode whose metrics are read around its start, the most failing first."""
 
 MAX_READS_BACK = 4
 """Extra reads of `failure_limit` entries, further back, to find the quiet period before a cut episode."""
@@ -236,6 +240,32 @@ def pick_episode(episodes: tuple[Episode, ...], at: datetime | None) -> Episode 
 
 
 @dataclass(frozen=True, slots=True)
+class MetricsAtStart:
+    """One service's metrics read against the start of the episode (its first failure logged).
+
+    `errors_start` is when its 5xx started per the metrics, at the step's precision: before the
+    first failure logged when the logs were cut, or when the first 5xx were not logged at ERROR.
+    `failing_from_first_step`: 5xx from the first step read, the start is earlier still.
+    """
+
+    metrics: ServiceMetrics
+    before: Phase | None
+    after: Phase | None
+    errors_start: datetime | None
+    failing_from_first_step: bool
+
+
+def metric_services(episode: Episode) -> tuple[str, ...]:
+    """The Cloud Run services failing in the episode, the most error entries first."""
+    counts: dict[str, int] = {}
+    for group in episode.groups:
+        failure = group.latest
+        if failure.service == CLOUD_RUN and failure.execution is None and failure.workload != "unknown":
+            counts[failure.workload] = counts.get(failure.workload, 0) + group.count
+    return tuple(sorted(counts, key=lambda name: -counts[name]))[:MAX_METRIC_SERVICES]
+
+
+@dataclass(frozen=True, slots=True)
 class IncidentReport:
     """One episode of the failures of a project (or one workload), the changes around its start
     and the leads. `episodes` are all the episodes of the window: the agent can ask for another.
@@ -262,10 +292,30 @@ class IncidentReport:
     earliest_in_window: datetime | None = None
     """When the start is uncertain: the oldest failure of the window, so the episode started between
     it and its visible start. None when the start is known or this could not be read."""
+    metrics: tuple[ServiceMetrics, ...] = ()
+    """The metrics of the episode's Cloud Run services around its start, when a metrics source was read."""
+    metrics_source: str | None = None
+    metrics_errors: tuple[str, ...] = ()
+    """Why the metrics of a service could not be read."""
 
     @property
     def first_failure(self) -> datetime | None:
         return self.episode.start if self.episode else None
+
+    def metrics_at_start(self) -> tuple[MetricsAtStart, ...]:
+        start = self.first_failure
+        if start is None:
+            return ()
+        return tuple(
+            MetricsAtStart(
+                item,
+                item.phase(item.since, start),
+                item.phase(start, item.until),
+                item.errors_start(start + item.step, EPISODE_GAP),
+                item.failing_from_first_step(start + item.step, EPISODE_GAP),
+            )
+            for item in self.metrics
+        )
 
     @property
     def last_failure(self) -> datetime | None:

@@ -32,12 +32,13 @@ from orbee.core.incident import (
     MAX_EPISODES,
     MAX_READS_BACK,
     IncidentReport,
+    metric_services,
     pick_episode,
     rank_leads,
     split_episodes,
 )
 from orbee.core.permissions import REQUIREMENTS, Check, DoctorReport, Target, evaluate
-from orbee.core.requests import ServerErrors, counted_since, keep
+from orbee.core.requests import ServerErrors, ServiceMetrics, counted_since, keep, step_for
 from orbee.core.scope import Scope
 from orbee.ports import (
     AuditEventSource,
@@ -322,6 +323,7 @@ def investigate_incident(
     change_limit: int = 1000,
     related: Iterable[str] = (),
     directory: ProjectDirectory | None = None,
+    metrics: RequestMetrics | None = None,
 ) -> IncidentReport:
     """One incident of `project` (or one workload): its failures, the changes from `lookback` before
     its start to shortly after, and the changes ranked as leads by a stated rule.
@@ -330,6 +332,11 @@ def investigate_incident(
     each from its own read of the changes, and the latest (or the one at `at`) is detailed. Without
     any failure, no change is read: there is no incident to explain. The access to the failing
     workloads is context; when it cannot be read, the reason is reported, not raised.
+
+    With `metrics`, the requests, 5xx, latency and instances of the episode's Cloud Run services
+    are read from `lookback` before its start to `lookback` after, in parallel with the changes;
+    from the window's first failure when the start is uncertain. Like access, they are context:
+    a service whose metrics cannot be read is reported, not raised.
     """
     if failure_limit < 1:
         raise ValueError("failure_limit must be at least 1")
@@ -387,10 +394,21 @@ def investigate_incident(
         except SourceUnavailableError:
             return None
 
-    changes = read(picked, checked=True)  # its errors are the answer's: raised, not hidden
     recent = [index for index in range(max(0, len(episodes) - MAX_EPISODES), len(episodes)) if index != picked]
     with ThreadPoolExecutor(max_workers=4) as pool:
+        around = pool.submit(
+            _metrics_around,
+            metrics,
+            project,
+            metric_services(episode),
+            earliest_in_window if earliest_in_window is not None else episode.start,
+            episode.start,
+            lookback,
+            failures.collected_at,
+        )
+        changes = read(picked, checked=True)  # its errors are the answer's: raised, not hidden
         reads = dict(zip(recent, pool.map(read_quietly, recent), strict=True))
+        service_metrics, metrics_errors = around.result()
     reads[picked] = changes
     episode_leads = tuple(
         rank_leads(reads[index].changes, item.groups, project) if reads.get(index) is not None else None
@@ -426,6 +444,39 @@ def investigate_incident(
         changes_read_in=(project, *others, *ancestors),
         ancestors_error=ancestors_error,
         earliest_in_window=earliest_in_window,
+        metrics=service_metrics,
+        metrics_source=metrics.description if metrics is not None else None,
+        metrics_errors=metrics_errors,
+    )
+
+
+def _metrics_around(
+    metrics: RequestMetrics | None,
+    project: str,
+    services: tuple[str, ...],
+    first_known: datetime,
+    start: datetime,
+    lookback: timedelta,
+    now: datetime,
+) -> tuple[tuple[ServiceMetrics, ...], tuple[str, ...]]:
+    """The metrics of each service from `lookback` before `first_known` to `lookback` after `start`."""
+    if metrics is None or not services:
+        return (), ()
+    since = counted_since(first_known - lookback, now)
+    until = min(start + lookback, now)
+    step = step_for(since, until)
+
+    def one(service: str) -> ServiceMetrics | str:
+        try:
+            return metrics.around(project, service, since, until, step)
+        except SourceUnavailableError as exc:
+            return f"{service}: {exc}"
+
+    with ThreadPoolExecutor(max_workers=len(services)) as pool:
+        results = list(pool.map(one, services))
+    return (
+        tuple(item for item in results if isinstance(item, ServiceMetrics)),
+        tuple(item for item in results if isinstance(item, str)),
     )
 
 

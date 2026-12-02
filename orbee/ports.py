@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from orbee.core.access import AccessFilter, Binding
@@ -11,7 +11,7 @@ from orbee.core.changes import NO_FILTER, ChangeEvent, ChangeFilter
 from orbee.core.coverage import ProjectRef
 from orbee.core.failures import FailureRead
 from orbee.core.permissions import Target
-from orbee.core.requests import ServerErrorRead
+from orbee.core.requests import ServerErrorRead, ServiceMetrics
 from orbee.core.scope import Scope
 
 
@@ -92,6 +92,13 @@ class RequestMetrics(Protocol):
 
         A project whose metrics cannot be read is in `unreachable`, with the reason. Raises
         SourceUnavailableError when the source itself cannot be reached.
+        """
+        ...
+
+    def around(self, project: str, service: str, since: datetime, until: datetime, step: timedelta) -> ServiceMetrics:
+        """The requests, 5xx, p95 latency and instances of one service in [since, until), per `step`.
+
+        Raises SourceUnavailableError when its metrics cannot be read.
         """
         ...
 

@@ -38,7 +38,7 @@ Orbee also counts every 5xx a Cloud Run service answered from its `run.googleapi
 metric in Cloud Monitoring, over the same window, in parallel with the logs:
 
 ```
-5xx requests counted by Cloud Monitoring (run.googleapis.com/request_count, 5xx)
+5xx requests counted by Cloud Monitoring (Cloud Run request_count, request_latencies, container/instance_count)
 ┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━┓
 ┃ Where                ┃ Status ┃ Requests ┃ Log entries read ┃
 ┡━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━┩
