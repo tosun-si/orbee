@@ -21,7 +21,7 @@ Cloud console.
 ## Quick start
 
 ```bash
-uv tool install git+https://github.com/tosun-si/orbee.git
+uv tool install orbee                           # or pipx install orbee; uvx orbee runs it without installing
 gcloud auth application-default login
 
 export ORBEE_PROJECT=my-platform-tools          # the project Orbee's API calls are billed to
@@ -226,7 +226,7 @@ unreachable projects as unknown, and present a change near a failure as a hypoth
 ```bash
 # Claude Code
 claude mcp add orbee -e ORBEE_PROJECT=my-platform-tools \
-  -e ORBEE_PARENT=organizations/123456789012 -- orbee mcp
+  -e ORBEE_PARENT=organizations/123456789012 -- uvx orbee mcp
 ```
 
 ```json
@@ -234,8 +234,8 @@ claude mcp add orbee -e ORBEE_PROJECT=my-platform-tools \
 {
   "mcpServers": {
     "orbee": {
-      "command": "orbee",
-      "args": ["mcp"],
+      "command": "uvx",
+      "args": ["orbee", "mcp"],
       "env": {
         "ORBEE_PROJECT": "my-platform-tools",
         "ORBEE_PARENT": "organizations/123456789012"
