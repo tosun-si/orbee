@@ -248,6 +248,10 @@ def incident(
         "changes_truncated": bool(changes_report and changes_report.truncated),
         "first_failure": first.isoformat() if first else None,
         "start_uncertain": report.start_uncertain,
+        "start_between": [report.earliest_in_window.isoformat(), first.isoformat()]
+        if report.start_uncertain and report.earliest_in_window and first
+        else None,
+        "failing_at_window_start": report.failing_at_window_start,
         "last_failure": last.isoformat() if last else None,
         "episodes": [
             {
@@ -274,7 +278,9 @@ def incident(
         "another workload of the project <= 15 min before, or a cross-cutting change of the project (IAM, secret, "
         "network, database, API); excluded: after the start (shown: 3 closest). start_uncertain: the failures were "
         "cut and read further back without reaching a quiet period before this episode: it may have started "
-        "earlier, so its changes are read from the start of the window. "
+        "earlier (start_between: the window's first failure "
+        "and the visible start; failing_at_window_start: it may predate the window, widen since), so its "
+        "changes are read from the start of the window. "
         "Leads are hypotheses to check, never causes.",
         "lead_counts": counts,
         "leads": [

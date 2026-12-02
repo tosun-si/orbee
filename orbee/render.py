@@ -332,7 +332,14 @@ def incident_table(report: IncidentReport, console: Console) -> None:
             console.print(f"  {escape(grant.binding.member)} {escape(grant.binding.role)}{risk}")
     elif report.access_error:
         console.print(f"\n[yellow]Access not read[/]: {escape(report.access_error)}")
-    if report.start_uncertain:
+    if report.start_uncertain and report.earliest_in_window:
+        console.print(
+            f"\n[yellow]Start uncertain:[/] the episode started between {_fmt(report.earliest_in_window)} UTC "
+            f"(first failure of the window) and {_fmt(report.first_failure)} UTC; narrow --since or --workload."
+        )
+        if report.failing_at_window_start:
+            console.print("[yellow]Failing since the start of the window:[/] the outage may predate it; widen --since.")
+    elif report.start_uncertain:
         console.print(
             "\n[yellow]Start uncertain:[/] the failures were cut and read further back without reaching a quiet "
             "period: the episode may have started earlier; narrow --since or --workload."

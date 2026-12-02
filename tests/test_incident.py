@@ -222,12 +222,34 @@ class TestInvestigateIncident:
             failure_limit=10,
         )
 
-        # then: five reads reach about 45 min back, not the start 3 h ago, which is flagged on the
-        # answer and on the episode
+        # then: five reads reach about 45 min back, not the start 3 h ago: flagged on the answer and on
+        # the episode, and bounded by the first failure of the window
         assert len(failures.calls) == 1 + MAX_READS_BACK
         assert NOW - timedelta(minutes=50) <= report.first_failure <= NOW - timedelta(minutes=40)
         assert report.start_uncertain
-        assert payloads.incident(report)["episodes"][0]["start_uncertain"] is True
+        payload = payloads.incident(report)
+        assert payload["episodes"][0]["start_uncertain"] is True
+        assert payload["start_between"][0] == (NOW - timedelta(minutes=179)).isoformat()
+        assert payload["failing_at_window_start"] is False
+
+    def test_given_an_outage_older_than_the_window_when_investigating_then_says_it_may_predate_it(self) -> None:
+        # given: failing every minute for 3 h, read over the last 2 h only
+        failures = FakeFailureSource([make_run_failure(minutes, workload="checkout") for minutes in range(0, 180)])
+
+        # when
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=2),
+            "checkout",
+            failure_source=failures,
+            audit=FakeAuditEventSource(),
+            clock=_clock,
+            failure_limit=10,
+        )
+
+        # then
+        assert report.start_uncertain
+        assert report.failing_at_window_start
 
     def test_given_failures_under_the_limit_when_investigating_then_reads_them_once(self) -> None:
         # given

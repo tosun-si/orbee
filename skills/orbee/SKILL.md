@@ -47,7 +47,8 @@ known: it splits the failures into episodes and ranks the changes around each st
   - `excluded`: after the first failure; it may be the fix or the rollback, not the cause.
   Never upgrade a `possible` lead to strong, never call any lead "the cause".
 - `start_uncertain: true`: Orbee read further back and still found no quiet period before the
-  episode: it may have started earlier; say so, and narrow `since` or `workload` to find the real start.
+  episode: it may have started earlier; give `start_between`, and narrow `since` or `workload` to find
+  the real start. `failing_at_window_start: true`: it may predate the window; say so, widen `since`.
 - `changes_read_in` and `not_checked`: when no strong lead is found, say where Orbee looked and
   what it did not check, and suggest `related_projects` (the Shared VPC host, a project of shared
   secrets or databases) when the failure looks like network or database.

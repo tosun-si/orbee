@@ -304,6 +304,14 @@ def investigate_incident(
     )
     episodes = split_episodes(entries)
     episode = pick_episode(episodes, at)
+    earliest_in_window = None
+    if failures.truncated_projects and episodes and episode is episodes[0]:
+        # Still cut: one more read, oldest first, bounds the start between the window's first failure
+        # and the visible one.
+        try:
+            earliest_in_window = failure_source.earliest_failure(project, since, episode.start, workload)
+        except SourceUnavailableError:
+            earliest_in_window = None
     if episode is None:
         return IncidentReport(project, workload, failures, episodes, None, None, (), lookback)
 
@@ -383,6 +391,7 @@ def investigate_incident(
         episode_leads,
         changes_read_in=(project, *others, *ancestors),
         ancestors_error=ancestors_error,
+        earliest_in_window=earliest_in_window,
     )
 
 

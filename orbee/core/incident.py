@@ -259,6 +259,9 @@ class IncidentReport:
     changes_read_in: tuple[str, ...] = ()
     """Where the changes were read: the project, the related projects, the folders and organization above."""
     ancestors_error: str | None = None
+    earliest_in_window: datetime | None = None
+    """When the start is uncertain: the oldest failure of the window, so the episode started between
+    it and its visible start. None when the start is known or this could not be read."""
 
     @property
     def first_failure(self) -> datetime | None:
@@ -274,6 +277,13 @@ class IncidentReport:
         started before its visible start. A later episode starts after a quiet period: its start is known.
         """
         return self.cut_at_start(self.episode)
+
+    @property
+    def failing_at_window_start(self) -> bool:
+        """The window's first failure is within EPISODE_GAP of its start: the outage may predate the window."""
+        return (
+            self.earliest_in_window is not None and self.earliest_in_window - self.failures.scope.since <= EPISODE_GAP
+        )
 
     def cut_at_start(self, episode: Episode | None) -> bool:
         """`episode` is the oldest one read and the failures were cut before it."""

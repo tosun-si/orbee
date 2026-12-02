@@ -50,7 +50,10 @@ the episode: its start is then known, even on a busy project.
 
 When the outage is longer than that, the answer says `start_uncertain` (on the answer and on the
 oldest episode), and reads the changes from the start of the window instead of the visible start.
-Narrow `--since` or `--workload` to find the real start.
+One more read, oldest first, bounds the start: `start_between` the first failure of the window and
+the visible start. When that first failure is at the very start of the window
+(`failing_at_window_start`), the outage may be older than the window: widen `--since`. Otherwise,
+narrow `--since` or `--workload` to find the real start.
 
 ## Exit code
 

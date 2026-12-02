@@ -131,6 +131,20 @@ class FakeFailureSource:
             truncated_projects=tuple(truncated),
         )
 
+    def earliest_failure(
+        self, project: str, since: datetime, until: datetime, workload: str | None = None
+    ) -> datetime | None:
+        if project in self._unreachable:
+            raise SourceUnavailableError(f"no access to the logs of {project}")
+        times = [
+            f.timestamp
+            for f in self._failures
+            if f.project_id == project
+            and since <= f.timestamp < until
+            and (workload is None or workload.lower() in f.workload.lower())
+        ]
+        return min(times, default=None)
+
 
 DEFAULT_TASK = TaskRef(dag_id="sales_daily", task_id="load_orders", run="scheduled__2026-10-24", try_number=1)
 
