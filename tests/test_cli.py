@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 from orbee import cli, service
 from orbee.core.changes import AuditSource
 from orbee.core.permissions import READER_PERMISSIONS
-from orbee.wiring import Services, utc_now
+from orbee.wiring import Services, load_ownership, utc_now
 from tests.conftest import (
     FakeAuditEventSource,
     FakeFailureSource,
@@ -75,6 +75,17 @@ def _fake_services(
                 iam=iam,
                 parent=PARENT if iam else None,
             )
+        ),
+        brief=lambda since, team=None, owners=None: service.brief(
+            since,
+            load_ownership(owners),
+            team,
+            failure_source=failures,
+            audit=audit,
+            clock=utc_now,
+            directory=directory,
+            parent=parent,
+            logs=failures,
         ),
     )
 

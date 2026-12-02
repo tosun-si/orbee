@@ -10,9 +10,11 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cache
+from pathlib import Path
 
 from orbee import service
 from orbee.core.access import AccessFilter, AccessReport
+from orbee.core.brief import Brief, Ownership, parse_ownership
 from orbee.core.changes import ACTIVITY_TABLE, AuditSource, ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.errors import ConfigurationError
@@ -37,6 +39,19 @@ class Services:
     list_access: Callable[[AccessFilter, int, bool], AccessReport]
     investigate_incident: Callable[..., IncidentReport]
     """(project, since, workload=None, lookback=timedelta(hours=1), at=None, related=())"""
+    brief: Callable[..., Brief]
+    """(since, team=None, owners=None): `owners` is a path, default ORBEE_OWNERS"""
+
+
+def load_ownership(path: str | None) -> Ownership | None:
+    """The ownership file at `path`, None without one."""
+    if path is None:
+        return None
+    try:
+        text = Path(path).expanduser().read_text()
+    except OSError as exc:
+        raise ConfigurationError(f"cannot read the ownership file {path}: {exc.strerror}") from exc
+    return parse_ownership(text, path)
 
 
 def gcp_services(settings: Settings, audit_source: AuditSource | None = None) -> Services:
@@ -201,5 +216,17 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
                 parent=parent,
                 logs=None if on_bigquery else failure_source(),
             )
+        ),
+        brief=lambda since, team=None, owners=None: service.brief(
+            since,
+            load_ownership(owners or settings.owners),
+            team,
+            failure_source=failure_source(),
+            audit=audit_event_source(),
+            clock=utc_now,
+            directory=project_directory() if parent else None,
+            parent=parent,
+            logs=None if on_bigquery else failure_source(),
+            audit_per_project=not on_bigquery,
         ),
     )

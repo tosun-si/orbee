@@ -11,6 +11,7 @@ from rich.table import Table
 
 from orbee import payloads
 from orbee.core.access import AccessReport
+from orbee.core.brief import Brief
 from orbee.core.changes import ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.failures import FailuresReport, UnreachableProject
@@ -356,3 +357,59 @@ def incident_table(report: IncidentReport, console: Console) -> None:
 
 def incident_json(report: IncidentReport) -> str:
     return json.dumps(payloads.incident(report), indent=2)
+
+
+def brief_table(report: Brief, console: Console, max_failures: int = 5, max_sensitive: int = 10) -> None:
+    failures, changes = report.failures, report.changes
+    console.print(f"[bold]Sources[/]   {escape(failures.source)}")
+    console.print(f"            {escape(changes.source)}")
+    under = failures.discovered_under or changes.discovered_under
+    count = len(failures.scope.projects | changes.scope.projects)
+    scope = f"team {report.team}, {count} projects" if report.team else f"{count} projects"
+    console.print(f"[bold]Scope[/]     {escape(scope)}" + (f" under {escape(under)}" if under else ""))
+    console.print(f"[bold]Window[/]    {_fmt(failures.scope.since)} → {_fmt(failures.scope.until)} UTC")
+    console.print(f"[bold]Collected[/] {_fmt(failures.collected_at)} UTC")
+    console.print()
+    _unreachable(failures.unreachable, "failures", console)
+
+    quiet = [section.name for section in report.teams if section.quiet]
+    for section in report.teams:
+        if section.quiet:
+            continue
+        console.print(
+            f"[bold]{escape(section.name)}[/]  {section.failed_entries} failed entries in "
+            f"{len(section.failures)} groups · {len(section.changes)} changes · "
+            f"[{'red' if section.sensitive else 'dim'}]{len(section.sensitive)} sensitive[/]"
+        )
+        for group in sorted(section.failures, key=lambda item: item.count, reverse=True)[:max_failures]:
+            failure = group.latest
+            console.print(
+                f"  [red]✗[/] {escape(failure.project_id)}/{escape(failure.workload)} {group.count} entries: "
+                f"{escape(failure.headline[:100])} [dim](last {_fmt(group.last_seen)})[/]"
+            )
+        if len(section.failures) > max_failures:
+            console.print(f"  [dim]… {len(section.failures) - max_failures} more failure groups (-o json)[/]")
+        groups = section.sensitive_groups
+        for group in groups[:max_sensitive]:
+            times = f" ({group.count} times)" if group.count > 1 else ""
+            who = escape(group.actor or "unknown")
+            console.print(
+                f"  [yellow]![/] {_fmt(group.latest.timestamp)} {f'[bold]{who}[/]' if group.by_person else who} "
+                f"{escape(group.method)} {escape(group.resource_name)}{times}"
+            )
+        if len(groups) > max_sensitive:
+            console.print(f"  [dim]… {len(groups) - max_sensitive} more sensitive changes (-o json)[/]")
+        if section.changes:
+            per_project = ", ".join(f"{escape(where)} {n}" for where, n in section.changes_per_project()[:5])
+            console.print(f"  [dim]changes: {per_project}[/]")
+        console.print()
+    if quiet:
+        console.print(f"[dim]Quiet: {escape(', '.join(quiet))}[/]")
+    if not report.complete:
+        console.print(
+            "[yellow]Incomplete:[/] projects unreadable, or failures or changes cut at the limit; -o json says which."
+        )
+
+
+def brief_json(report: Brief) -> str:
+    return json.dumps(payloads.brief(report), indent=2)

@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from operator import attrgetter
 
 from orbee.core.access import AccessFilter, AccessReport, Grant, risks
+from orbee.core.brief import Brief, Ownership, build_brief
 from orbee.core.changes import NO_FILTER, ChangeFilter, ChangesReport
 from orbee.core.coverage import CoverageReport, build_coverage
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
@@ -432,3 +433,53 @@ def _read_back_to_start(
 def _is_resource_of(resource: str, workload: str) -> bool:
     """`//run.googleapis.com/projects/p/locations/l/services/checkout` is checkout's."""
     return resource.lower().endswith(f"/{workload.lower()}")
+
+
+def brief(
+    since: datetime,
+    ownership: Ownership | None = None,
+    team: str | None = None,
+    *,
+    failure_source: FailureSource,
+    audit: AuditEventSource,
+    clock: Callable[[], datetime],
+    directory: ProjectDirectory | None = None,
+    parent: str | None = None,
+    logs: FailureSource | None = None,
+    failure_limit: int = 500,
+    change_limit: int = 2000,
+    audit_per_project: bool = True,
+) -> Brief:
+    """The morning brief: what failed and what changed since `since`, per team, with the sensitive
+    changes (IAM, keys, roles, organization policies, firewalls) called out.
+
+    With a team, only its projects are read; otherwise every project under `parent`. Failures and
+    changes are read in parallel; their reports carry the contract (source, window, unreachable, cut).
+    `audit_per_project` is False for an audit source that covers the parent in one query (a BigQuery sink).
+    """
+    projects: frozenset[str] = frozenset()
+    if team is not None and ownership is not None:
+        projects = ownership.team(team).read_projects
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        failures = pool.submit(
+            list_failures,
+            since,
+            projects,
+            failure_limit,
+            source=failure_source,
+            clock=clock,
+            directory=directory,
+            parent=parent,
+        )
+        changes = pool.submit(
+            list_changes,
+            since,
+            projects,
+            change_limit,
+            source=audit,
+            clock=clock,
+            directory=directory if audit_per_project else None,
+            parent=parent,
+            logs=logs,
+        )
+        return build_brief(failures.result(), changes.result(), ownership, team)

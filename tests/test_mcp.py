@@ -47,6 +47,7 @@ class TestTools:
             "list_access",
             "list_changes",
             "list_failures",
+            "morning_brief",
         }
         assert all(tool.annotations.read_only_hint and not tool.annotations.destructive_hint for tool in tools)
 
@@ -190,4 +191,5 @@ class TestStdioServer:
             "list_access",
             "list_changes",
             "list_failures",
+            "morning_brief",
         }

@@ -1,6 +1,6 @@
 ---
 name: orbee
-description: How to answer questions about a Google Cloud organization with the Orbee MCP tools (investigate_incident, list_failures, list_changes, list_access, coverage, doctor) — what changed, what failed, who has access, what happened to a service — with evidence and without claiming causes. Use when the Orbee MCP server is connected and the user asks about incidents, errors, 5xx, failed jobs, deployments, IAM changes, public or external access, or blind spots across GCP projects.
+description: How to answer questions about a Google Cloud organization with the Orbee MCP tools (morning_brief, investigate_incident, list_failures, list_changes, list_access, coverage, doctor) — what changed, what failed, who has access, what happened to a service — with evidence and without claiming causes. Use when the Orbee MCP server is connected and the user asks about incidents, errors, 5xx, failed jobs, deployments, IAM changes, public or external access, or blind spots across GCP projects.
 license: Apache-2.0
 compatibility: Needs the Orbee MCP server (`uvx orbee mcp`, PyPI package orbee) with ORBEE_PROJECT and ORBEE_PARENT set, and the Orbee Reader role on the organization.
 ---
@@ -15,6 +15,7 @@ carries its source, window and blind spots: your job is to keep them in what you
 
 | The user asks | Start with |
 |---|---|
+| "Anything I should know this morning?", "what happened overnight?" | `morning_brief` (`team` for one team) |
 | "What happened to <service>?", "why did <service> fail?" | `investigate_incident` (project + workload), one call |
 | "What failed this week?", "any errors?" | `list_failures`, then `investigate_incident` per failing workload |
 | "What changed?", "who changed <thing>?", "who granted <role>?" | `list_changes` with `method`, `resource` or `actor` |

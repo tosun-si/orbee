@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     Members of other domains are flagged as external. Default: the organization's primary domain.
     """
 
+    owners: str | None = None
+    """TOML file mapping teams to projects and workloads, for `orbee brief` per team; --owners overrides it."""
+
     max_bytes_billed: int = 5 * 1024**3
     """Upper bound on the bytes a single BigQuery query may scan: a query above it fails instead of costing."""
 

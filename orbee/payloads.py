@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from orbee.core.access import AccessReport
+from orbee.core.brief import Brief, TeamBrief
 from orbee.core.changes import ChangeEvent, ChangesReport
 from orbee.core.coverage import CoverageReport
 from orbee.core.evidence import entry_url, iam_page_url, log_entry_url
@@ -359,3 +360,61 @@ def _timeline(report: IncidentReport, limit: int) -> list[dict[str, Any]]:
         events = sorted(events, key=lambda event: abs((datetime.fromisoformat(event["at"]) - first).total_seconds()))
         events = events[:limit]
     return sorted(events, key=lambda event: event["at"])
+
+
+def brief(report: Brief, *, max_failures: int = 10, max_sensitive: int = 50) -> dict[str, Any]:
+    """The morning brief for an agent: per team, its failures (most entries first), its changes counted
+    per project and actor, and every sensitive change with its evidence. Quiet teams are counted, not listed.
+    """
+    failures, changes = report.failures, report.changes
+    sections = [section for section in report.teams if not section.quiet]
+    return {
+        "sources": [failures.source, changes.source],
+        "projects": len(failures.scope.projects | changes.scope.projects),
+        "discovered_under": failures.discovered_under or changes.discovered_under,
+        "team": report.team,
+        "since": failures.scope.since.isoformat(),
+        "until": failures.scope.until.isoformat(),
+        "collected_at": failures.collected_at.isoformat(),
+        "complete": report.complete,
+        "unreachable": sorted(
+            {item.project_id: item.reason for item in (*failures.unreachable, *changes.unreachable)}.items()
+        ),
+        "failures_truncated_projects": list(failures.truncated_projects),
+        "changes_truncated": changes.truncated,
+        "sensitive_rule": "sensitive: IAM policies, service account keys, custom roles, organization policies, "
+        "firewall rules, project deletion; grouped per actor, method and resource, people first",
+        "quiet_teams": [section.name for section in report.teams if section.quiet],
+        "teams": [_team_brief(section, max_failures, max_sensitive) for section in sections],
+    }
+
+
+def _team_brief(section: TeamBrief, max_failures: int, max_sensitive: int) -> dict[str, Any]:
+    ranked = sorted(section.failures, key=lambda group: group.count, reverse=True)
+    sensitive, groups = section.sensitive, section.sensitive_groups
+    return {
+        "team": section.name,
+        "projects": list(section.projects),
+        "failure_groups": len(section.failures),
+        "failed_entries": section.failed_entries,
+        "top_failures": [_group_json(group, detail=False) for group in ranked[:max_failures]],
+        "changes": len(section.changes),
+        "changes_per_project": [{"where": where, "changes": count} for where, count in section.changes_per_project()],
+        "top_actors": [{"actor": actor, "changes": count} for actor, count in section.top_actors()],
+        "sensitive_changes": len(sensitive),
+        "sensitive_groups": len(groups),
+        "sensitive": [
+            {
+                "actor": group.actor,
+                "by_person": group.by_person,
+                "method": group.method,
+                "resource_name": group.resource_name,
+                "times": group.count,
+                "first": group.first.isoformat(),
+                "last": group.latest.timestamp.isoformat(),
+                "project_id": group.latest.project_id,
+                "evidence_url": log_entry_url(group.latest),
+            }
+            for group in groups[:max_sensitive]
+        ],
+    }

@@ -32,6 +32,7 @@ export default defineConfig({
         {
           label: 'Guides',
           items: [
+            'guides/morning-brief',
             'guides/incidents',
             'guides/what-failed',
             'guides/what-changed',

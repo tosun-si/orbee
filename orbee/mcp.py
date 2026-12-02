@@ -28,7 +28,8 @@ from orbee.settings import load_settings
 from orbee.wiring import Services, gcp_services, utc_now
 
 INSTRUCTIONS = """\
-Orbee answers questions about a Google Cloud organization across its projects: what happened to
+Orbee answers questions about a Google Cloud organization across its projects: what to look at this
+morning (morning_brief: failures, changes and sensitive changes per team), what happened to
 a service (investigate_incident: failures, changes before them and ranked leads), what changed
 (Admin Activity audit logs), what failed (Cloud Run services and jobs, Cloud Composer / Airflow, BigQuery jobs)
 who has access (IAM bindings of every resource), which projects it can see (coverage) and which
@@ -253,6 +254,27 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
             )
         )
         return payloads.incident(report)
+
+    @server.tool(annotations=_READ_ONLY, structured_output=True)
+    def morning_brief(
+        since: Window = "24h",
+        team: Annotated[
+            str | None,
+            Field(description="Only this team of the ownership file (ORBEE_OWNERS); empty means every team."),
+        ] = None,
+        max_failures: Annotated[int, Field(ge=1, le=100, description="Failure groups shown per team.")] = 10,
+    ) -> dict[str, Any]:
+        """The morning brief: what failed, what changed and which changes are sensitive (IAM policies,
+        service account keys, custom roles, organization policies, firewall rules), per team of the
+        ownership file, or for the whole organization without one.
+
+        Use it for "anything I should know this morning?", "what happened overnight?", "anything for
+        team X?". Report per team: its top failures with their evidence_url, every sensitive change with
+        its actor, then the change counts. `quiet_teams` had nothing; `unassigned` is what no team owns,
+        never to be dropped. Then go deeper with investigate_incident on a failing workload.
+        """
+        report = _answer(lambda: services().brief(_since(since, clock), team))
+        return payloads.brief(report, max_failures=max_failures)
 
     return server
 

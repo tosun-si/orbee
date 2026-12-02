@@ -276,6 +276,34 @@ def incident(
 
 
 @app.command()
+def brief(
+    since: Annotated[str, typer.Option(help="Look-back window: 30m, 24h, 7d.")] = "24h",
+    team: Annotated[str | None, typer.Option(help="Only this team of the ownership file.")] = None,
+    owners: Annotated[
+        str | None,
+        typer.Option(help="TOML file of teams, their projects and workloads. Default: ORBEE_OWNERS."),
+    ] = None,
+    output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
+) -> None:
+    """The morning brief: what failed, what changed and which changes are sensitive, per team.
+
+    Without an ownership file, one section for the organization. Exits with 3 when the answer is partial.
+    """
+    window = parse_window(since)
+    try:
+        report = services().brief(datetime.now(UTC) - window, team, owners)
+    except OrbeeError as exc:
+        _fail(exc)
+
+    if output is Output.JSON:
+        typer.echo(render.brief_json(report))
+    else:
+        render.brief_table(report, Console())
+    if not report.complete:
+        raise typer.Exit(code=PARTIAL_EXIT_CODE)
+
+
+@app.command()
 def mcp() -> None:
     """Serve the same questions as MCP tools over stdio, for Claude Code, Gemini CLI and other MCP clients."""
     from orbee.mcp import serve  # the MCP SDK is loaded only for this command
