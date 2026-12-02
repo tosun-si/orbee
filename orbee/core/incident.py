@@ -24,6 +24,9 @@ EPISODE_GAP = timedelta(minutes=30)
 AFTER_START = timedelta(minutes=15)
 """Changes are read until this long after the start of the episode: a rollback or a fix shows there."""
 
+MAX_EPISODES = 15
+"""Episodes that get their leads, the most recent first; older ones are listed, not analyzed."""
+
 STRONG_DELAY = timedelta(minutes=15)
 """A change of the failing workload this close before the first failure is a strong lead."""
 
@@ -248,11 +251,11 @@ class IncidentReport:
     lookback: timedelta
     access: tuple[Grant, ...] | None = None
     access_error: str | None = None
-    episode_leads: tuple[tuple[Lead, ...], ...] = ()
+    episode_leads: tuple[tuple[Lead, ...] | None, ...] = ()
     changes_read_in: tuple[str, ...] = ()
     """Where the changes were read: the project, the related projects, the folders and organization above."""
     ancestors_error: str | None = None
-    """The leads of every episode, in the order of `episodes`."""
+    """The leads of every episode, in the order of `episodes`; None for one not analyzed."""
 
     @property
     def first_failure(self) -> datetime | None:

@@ -152,8 +152,34 @@ class TestInvestigateIncident:
             [LeadStrength.STRONG],
             [LeadStrength.STRONG],
         ]
-        assert len(audit.read_scopes) == 1
-        assert audit.read_scopes[0].since == NOW - timedelta(minutes=360)
+        assert sorted(scope.since for scope in audit.read_scopes) == [
+            NOW - timedelta(minutes=360),
+            NOW - timedelta(minutes=90),
+        ]
+
+    def test_given_a_busy_project_when_investigating_then_older_episodes_keep_their_leads(self) -> None:
+        # given: many changes between the episodes, more than one read may return
+        busy = [
+            _change(minutes, "projects/solis-dev/buckets/b", "storage.buckets.update") for minutes in range(40, 280, 5)
+        ]
+        audit = FakeAuditEventSource([_change(305, f"{RUN}/checkout"), *busy])
+        failures = FakeFailureSource(
+            [make_run_failure(300, workload="checkout"), make_run_failure(30, workload="checkout")]
+        )
+
+        # when
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=8),
+            "checkout",
+            failure_source=failures,
+            audit=audit,
+            clock=_clock,
+            change_limit=5,
+        )
+
+        # then
+        assert report.episode_leads[0][0].strength is LeadStrength.STRONG
 
     def test_given_related_projects_and_a_directory_when_investigating_then_reads_their_changes_too(self) -> None:
         # given

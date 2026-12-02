@@ -7,6 +7,7 @@ GCP adapters. Rules stay in orbee.core, reads go through the ports.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from operator import attrgetter
 
@@ -22,7 +23,7 @@ from orbee.core.failures import (
     UnreachableProject,
     group_failures,
 )
-from orbee.core.incident import AFTER_START, IncidentReport, pick_episode, rank_leads, split_episodes
+from orbee.core.incident import AFTER_START, MAX_EPISODES, IncidentReport, pick_episode, rank_leads, split_episodes
 from orbee.core.permissions import REQUIREMENTS, Check, DoctorReport, Target, evaluate
 from orbee.core.scope import Scope
 from orbee.ports import AuditEventSource, FailureSource, IamPolicySource, PermissionChecker, ProjectDirectory
@@ -128,7 +129,8 @@ def _read_failures(
     """The report and the matching entries themselves, for the operations that need their exact times."""
     collected_at = clock()
     scope = Scope(since=since, until=collected_at, projects=projects)
-    read = source.read_failures(sorted(scope.projects), scope.since, scope.until, limit)
+    # The workload filter goes to the source: applied after the limit, a busy project hides it.
+    read = source.read_failures(sorted(scope.projects), scope.since, scope.until, limit, match.workload)
     if len(read.unreachable) == len(scope.projects):
         raise SourceUnavailableError("; ".join(f"{item.project_id}: {item.reason}" for item in read.unreachable))
     entries = tuple(failure for failure in read.failures if match.matches(failure))
@@ -281,10 +283,10 @@ def investigate_incident(
     """One incident of `project` (or one workload): its failures, the changes from `lookback` before
     its start to shortly after, and the changes ranked as leads by a stated rule.
 
-    The failures since `since` are split into episodes; every episode gets its leads from one read
-    of the changes, and the latest (or the one at `at`) is detailed. Without any failure, no change
-    is read: there is no incident to explain. The access to the failing workloads is context; when
-    it cannot be read, the reason is reported, not raised.
+    The failures since `since` are split into episodes; the MAX_EPISODES most recent get their leads,
+    each from its own read of the changes, and the latest (or the one at `at`) is detailed. Without
+    any failure, no change is read: there is no incident to explain. The access to the failing
+    workloads is context; when it cannot be read, the reason is reported, not raised.
     """
     if failure_limit < 1:
         raise ValueError("failure_limit must be at least 1")
@@ -296,8 +298,8 @@ def investigate_incident(
     if episode is None:
         return IncidentReport(project, workload, failures, episodes, None, None, (), lookback)
 
-    # One read covers every episode. Failures cut at the limit hide the real start of the first
-    # episode: its changes are read from the start of the window instead.
+    # Failures cut at the limit hide the real start of the first episode: its changes are read from
+    # the start of the window instead.
     starts = [
         (since if failures.truncated_projects and index == 0 else item.start) - lookback
         for index, item in enumerate(episodes)
@@ -312,25 +314,38 @@ def investigate_incident(
         except SourceUnavailableError as exc:
             ancestors_error = str(exc)
     others = [item for item in dict.fromkeys(related) if item != project]
-    changes = list_changes(
-        starts[0],
-        [project, *others],
-        change_limit,
-        source=audit,
-        clock=clock,
-        logs=logs,
-        until=episodes[-1].start + AFTER_START,
-        containers=ancestors,
-    )
-    episode_leads = tuple(
-        rank_leads(
-            [change for change in changes.changes if begin <= change.timestamp <= item.start + AFTER_START],
-            item.groups,
-            project,
+    picked = episodes.index(episode)
+
+    def read(index: int, checked: bool) -> ChangesReport:
+        # One small read per episode: a single read over a busy week is cut at its limit, and the
+        # changes of the older episodes, the ones that explain them, are the first to go.
+        return list_changes(
+            starts[index],
+            [project, *others],
+            change_limit,
+            source=audit,
+            clock=clock,
+            logs=logs if checked else None,
+            until=episodes[index].start + AFTER_START,
+            containers=ancestors,
         )
-        for begin, item in zip(starts, episodes, strict=True)
+
+    def read_quietly(index: int) -> ChangesReport | None:
+        try:
+            return read(index, checked=False)
+        except SourceUnavailableError:
+            return None
+
+    changes = read(picked, checked=True)  # its errors are the answer's: raised, not hidden
+    recent = [index for index in range(max(0, len(episodes) - MAX_EPISODES), len(episodes)) if index != picked]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        reads = dict(zip(recent, pool.map(read_quietly, recent), strict=True))
+    reads[picked] = changes
+    episode_leads = tuple(
+        rank_leads(reads[index].changes, item.groups, project) if reads.get(index) is not None else None
+        for index, item in enumerate(episodes)
     )
-    leads = episode_leads[episodes.index(episode)]
+    leads = episode_leads[picked] or ()
 
     access, access_error = None, None
     if iam is not None and parent is not None:

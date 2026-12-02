@@ -101,7 +101,9 @@ class FakeFailureSource:
     def unreadable(self, projects: Sequence[str]) -> dict[str, str]:
         return {project: f"no access to the logs of {project}" for project in projects if project in self._unreachable}
 
-    def read_failures(self, projects: Sequence[str], since: datetime, until: datetime, limit: int) -> FailureRead:
+    def read_failures(
+        self, projects: Sequence[str], since: datetime, until: datetime, limit: int, workload: str | None = None
+    ) -> FailureRead:
         self.calls.append(list(projects))
         unreachable = self.unreadable(projects)
         kept: list[Failure] = []
@@ -110,7 +112,13 @@ class FakeFailureSource:
             if project in unreachable:
                 continue
             matching = sorted(
-                (f for f in self._failures if f.project_id == project and since <= f.timestamp < until),
+                (
+                    f
+                    for f in self._failures
+                    if f.project_id == project
+                    and since <= f.timestamp < until
+                    and (workload is None or workload.lower() in f.workload.lower())
+                ),
                 key=lambda failure: failure.timestamp,
                 reverse=True,
             )

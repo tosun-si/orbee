@@ -51,8 +51,19 @@ IamTester = Callable[[str, list[str]], list[str]]
 """(project, permissions) → the permissions the caller holds on the project."""
 
 
-def build_failures_filter(since: datetime, until: datetime) -> str:
-    """Logging query: errors of Cloud Run services and jobs, and of the Airflow components of Composer."""
+_WORKLOAD_FIELDS = (
+    "resource.labels.service_name",
+    "resource.labels.job_name",
+    "resource.labels.environment_name",
+    "protoPayload.authenticationInfo.principalEmail",
+)
+"""Where the workload of a failure is named: a Cloud Run service or job, a Composer environment, a
+BigQuery principal (the workload of a BigQuery failure)."""
+
+
+def build_failures_filter(since: datetime, until: datetime, workload: str | None = None) -> str:
+    """Logging query: errors of Cloud Run services and jobs, of the Airflow components of Composer and
+    of BigQuery jobs; with `workload`, only those of workloads whose name contains it (`:`, any case)."""
     composer_logs = " OR ".join(f'log_id("{log}")' for log in COMPOSER_LOGS)
     cloud_run = " OR ".join(f'resource.type="{resource}"' for resource in _CLOUD_RUN_RESOURCES)
     bigquery = " OR ".join(f'resource.type="{resource}"' for resource in _BIGQUERY_RESOURCES)
@@ -64,8 +75,14 @@ def build_failures_filter(since: datetime, until: datetime) -> str:
             f'timestamp<"{_rfc3339(until)}"',
             f'((resource.type="{_COMPOSER_RESOURCE}" AND ({composer_logs})) OR {cloud_run}'
             f' OR (log_id("{_DATA_ACCESS_LOG}") AND ({bigquery}) AND ({jobs})))',
+            *([f"({' OR '.join(f'{field}:{_quote(workload)}' for field in _WORKLOAD_FIELDS)})"] if workload else []),
         ]
     )
+
+
+def _quote(value: str) -> str:
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
 
 
 class CloudLoggingFailureSource:
@@ -102,10 +119,12 @@ class CloudLoggingFailureSource:
             reasons = dict(zip(projects, pool.map(self._access_error, projects), strict=True))
         return {project: reason for project, reason in reasons.items() if reason is not None}
 
-    def read_failures(self, projects: Sequence[str], since: datetime, until: datetime, limit: int) -> FailureRead:
+    def read_failures(
+        self, projects: Sequence[str], since: datetime, until: datetime, limit: int, workload: str | None = None
+    ) -> FailureRead:
         unreachable = self.unreadable(projects)
         readable = [project for project in projects if project not in unreachable]
-        query = build_failures_filter(since, until)
+        query = build_failures_filter(since, until, workload)
         failures: list[Failure] = []
         truncated: list[str] = []
         for start in range(0, len(readable), self._batch_size):

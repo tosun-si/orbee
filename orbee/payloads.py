@@ -256,7 +256,8 @@ def incident(
                 "groups": len(episode.groups),
                 "entries": sum(group.count for group in episode.groups),
                 "investigated": episode is report.episode,
-                "top_lead": _top_lead(leads_of_episode),
+                "analyzed": leads_of_episode is not None,
+                "top_lead": _top_lead(leads_of_episode or ()),
             }
             for episode, leads_of_episode in zip(
                 report.episodes, report.episode_leads or ((),) * len(report.episodes), strict=True
@@ -264,7 +265,8 @@ def incident(
         ],
         "failures": [_group_json(group, detail=False) for group in groups[:max_groups]],
         "failure_groups_total": len(groups),
-        "lead_rule": "failures more than 30 min apart are separate episodes; each has its top_lead, the latest (or "
+        "lead_rule": "failures more than 30 min apart are separate episodes; the 15 most recent are analyzed and carry "
+        "their top_lead (an older one: call again with `at`), the latest (or "
         "the one at `at`) is detailed. Changes are read from lookback before its start to 15 min after, "
         "one lead per resource. "
         "strong: changes a failing workload <= 15 min before the start; possible: changes it earlier, changes "

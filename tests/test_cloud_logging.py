@@ -96,6 +96,15 @@ class TestBuildFailuresFilter:
         assert 'resource.type="cloud_run_job"' in query
         assert all(f'log_id("{log}")' in query for log in COMPOSER_LOGS)
 
+    def test_given_a_workload_when_building_then_narrows_every_product_at_the_source(self) -> None:
+        # when
+        query = build_failures_filter(NOW - timedelta(hours=1), NOW, workload="keycloak")
+
+        # then
+        assert 'resource.labels.service_name:"keycloak"' in query
+        assert 'resource.labels.environment_name:"keycloak"' in query
+        assert 'protoPayload.authenticationInfo.principalEmail:"keycloak"' in query
+
     def test_given_window_when_building_then_reads_failed_bigquery_jobs_without_their_result_reads(self) -> None:
         # when
         query = build_failures_filter(NOW - timedelta(hours=1), NOW)

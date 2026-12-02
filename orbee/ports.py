@@ -51,8 +51,13 @@ class FailureSource(Protocol):
         """Where the failures come from, shown with every answer."""
         ...
 
-    def read_failures(self, projects: Sequence[str], since: datetime, until: datetime, limit: int) -> FailureRead:
+    def read_failures(
+        self, projects: Sequence[str], since: datetime, until: datetime, limit: int, workload: str | None = None
+    ) -> FailureRead:
         """Error entries of `projects` in [since, until), at most `limit` per project that is cut.
+
+        `workload` keeps, at the source and before the limit, the entries of the services, jobs,
+        environments or principals whose name contains it.
 
         A project that cannot be read is in `unreachable`, with the reason, never left out
         silently. Raises SourceUnavailableError when the source itself cannot be reached.
