@@ -30,7 +30,7 @@ Cloud console.
 Ask from a terminal (`orbee`) or from an AI agent: the MCP server and the Claude Code plugin give
 Claude, Gemini CLI or any MCP client the same answers, with the same evidence.
 
-> Status: alpha. `orbee incident`, `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer, BigQuery),
+> Status: alpha. `orbee brief`, `orbee incident`, `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer, BigQuery),
 > `orbee access`, `orbee coverage`, the MCP server and the Claude Code plugin work end to end; see
 > [the roadmap](docs/roadmap.md). A demo guide, commands and agent prompts:
 > [orbee-demo](https://github.com/tosun-si/orbee-demo).
@@ -138,6 +138,23 @@ truncated, and the others are read again without it.
 A project Orbee cannot read is listed as unreachable, its failures unknown, and the command
 exits with code `3`; when no project can be read, it fails with code `1`.
 
+### Morning brief: what to look at, per team
+
+```bash
+orbee brief                                  # last 24 h, the whole organization
+orbee brief --owners owners.toml             # per team, and what no team owns
+orbee brief --team payments --since 3d -o json
+```
+
+What failed (most entries first), what changed (per project and actor) and the **sensitive**
+changes: IAM policies, service account keys, custom roles, organization policies, firewall rules,
+project deletion. Sensitive changes are grouped per actor, method and resource, people before
+service accounts: a Terraform apply that rewrites a policy twenty times is one line.
+
+Teams come from a TOML file ([example](docs/owners.example.toml)): a team owns whole projects, and
+workloads inside shared projects. What no team owns is reported as `unassigned`, never dropped.
+With `--team`, only its projects are read.
+
 ### What happened: one incident on one timeline
 
 ```bash
@@ -160,8 +177,9 @@ Besides the project, the changes of the folders and organization above it are re
 the projects named with `--related` (a Shared VPC host, a project of shared secrets): a change
 there is possible when it is cross-cutting (network, IAM, secret, database, API), unlikely
 otherwise. Leads are hypotheses, never causes. The answer lists where it read the changes and
-what it did not check: other projects, metrics. When the failures were cut at the limit,
-the start is marked uncertain and the changes are read from the start of the window.
+what it did not check: other projects, metrics. When a noisy outage fills the read limit, older
+failures are read until a quiet period shows its start; when it stays cut, the start is marked
+uncertain, bounded by the first failure of the window, and the changes are read from the window's start.
 
 ### Who has access: every IAM binding of the organization
 

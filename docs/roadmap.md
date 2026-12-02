@@ -38,10 +38,10 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 
 ### v0.3: a reliable incident start, the morning brief
 
-- [ ] Incident start found on noisy projects: failures read oldest first around the episode, so
-      `start_uncertain` only remains when the window itself is cut
-- [ ] `orbee brief`: failures, changes and sensitive IAM changes since yesterday, per team
-- [ ] Ownership file: team ↔ projects ↔ services, so questions use team names
+- [x] Incident start found on noisy projects: failures read further back until a quiet period, the
+      start bounded by the window's first failure when it stays cut
+- [x] `orbee brief` / `morning_brief`: failures, changes and sensitive changes since yesterday, per team
+- [x] Ownership file: teams ↔ projects ↔ workloads (TOML), what no team owns reported as unassigned
 
 ### v0.4: deeper answers
 

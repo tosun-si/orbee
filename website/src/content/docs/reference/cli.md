@@ -6,6 +6,16 @@ description: Every orbee command and option.
 Every command takes `-o json` (`--output json`) for the same answer as JSON, with evidence links.
 Windows are written `30m`, `24h` or `7d`.
 
+## orbee brief
+
+What failed, what changed and the sensitive changes, per team.
+
+| Option | Default | |
+|---|---|---|
+| `--since` | `24h` | look-back window |
+| `--owners` | `ORBEE_OWNERS` | TOML file of teams, their projects and workloads |
+| `--team` | every team | only this team: only its projects are read |
+
 ## orbee incident
 
 What failed, what changed just before, and which changes are leads, on one timeline.

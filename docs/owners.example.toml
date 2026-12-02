@@ -1,0 +1,8 @@
+# Teams for `orbee brief`: cp docs/owners.example.toml owners.toml, export ORBEE_OWNERS=owners.toml
+
+[teams.payments]
+projects = ["billing-prd", "billing-dev"]   # owned whole
+workloads = ["shared-prd/checkout"]         # project/workload, in a shared project
+
+[teams.data]
+projects = ["lake-prd"]

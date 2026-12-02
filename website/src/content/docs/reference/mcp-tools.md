@@ -6,6 +6,20 @@ description: The read-only tools of the Orbee MCP server and their parameters.
 Every tool is read-only (`readOnlyHint`) and returns the [answer contract](../answer-contract/)
 with its facts.
 
+## morning_brief
+
+What failed, what changed and the sensitive changes since `since`, per team of the ownership file
+(`ORBEE_OWNERS`), or for the whole organization without one.
+
+| Parameter | Default | |
+|---|---|---|
+| `since` | `24h` | window ending now |
+| `team` | every team | only this team |
+| `max_failures` | `10` | failure groups shown per team |
+
+Returns `teams` (each with `top_failures`, `changes_per_project`, `top_actors` and `sensitive`
+groups, people first), `quiet_teams`, `sensitive_rule`, and the contract fields.
+
 ## investigate_incident
 
 One incident in one call: the failures of a project (or one workload) split into episodes, the

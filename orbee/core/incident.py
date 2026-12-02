@@ -134,7 +134,7 @@ def _lead(change: ChangeEvent, first_failure: datetime, workloads: set[str], pro
     before = (first_failure - change.timestamp).total_seconds()
     delay = _duration(abs(before))
     outside = project is not None and change.project_id != project
-    touched = None if outside else next((name for name in sorted(workloads) if _touches(change, name)), None)
+    touched = None if outside else next((name for name in sorted(workloads) if touches(change, name)), None)
     other = _workload_of(change) if touched is None and not outside else None
     kind = (
         LeadKind.WORKLOAD
@@ -168,7 +168,7 @@ def _lead(change: ChangeEvent, first_failure: datetime, workloads: set[str], pro
     return Lead(change, LeadStrength.UNLIKELY, kind, f"other change of the project, {delay} before", before)
 
 
-def _touches(change: ChangeEvent, workload: str) -> bool:
+def touches(change: ChangeEvent, workload: str) -> bool:
     """The change's resource is the workload: `.../services/checkout`, `.../jobs/etl`, its revisions."""
     resource = change.resource_name.lower()
     return any(
