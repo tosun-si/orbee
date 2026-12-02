@@ -11,6 +11,11 @@ export default defineConfig({
       logo: { light: './src/assets/orbee.svg', dark: './src/assets/orbee-dark.svg' },
       favicon: '/favicon.svg',
       customCss: ['./src/styles/theme.css'],
+      // the card shown when a docs link is shared (Slack, LinkedIn, X...)
+      head: [
+        { tag: 'meta', attrs: { property: 'og:image', content: 'https://tosun-si.github.io/orbee/og.png' } },
+        { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
+      ],
       description:
         'Understand your Google Cloud platform across projects: what changed, what failed, who has access. Read-only, for people and AI agents.',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/tosun-si/orbee' }],
