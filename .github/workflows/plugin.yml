@@ -1,0 +1,40 @@
+name: Plugin
+
+on:
+  push:
+    branches: [main]
+    paths: ['skills/**', '.claude-plugin/**', 'pyproject.toml', '.github/scripts/check-versions.sh', '.github/workflows/plugin.yml']
+  pull_request:
+    branches: [main]
+    paths: ['skills/**', '.claude-plugin/**', 'pyproject.toml', '.github/scripts/check-versions.sh', '.github/workflows/plugin.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: plugin-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SKILL_VALIDATOR_VERSION: 1.6.2
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The plugin pins the package version
+        run: .github/scripts/check-versions.sh
+      - name: Install skill-validator
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://github.com/agent-ecosystem/skill-validator/releases/download/v${SKILL_VALIDATOR_VERSION}"
+          archive="skill-validator_${SKILL_VALIDATOR_VERSION}_linux_amd64.tar.gz"
+          curl -fsSLO "${base}/${archive}"
+          curl -fsSLO "${base}/skill-validator_${SKILL_VALIDATOR_VERSION}_checksums.txt"
+          grep " ${archive}\$" "skill-validator_${SKILL_VALIDATOR_VERSION}_checksums.txt" | sha256sum -c -
+          tar -xzf "${archive}" skill-validator
+          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
+      - name: The skill follows the Agent Skills standard
+        run: skill-validator check --strict --emit-annotations skills/orbee

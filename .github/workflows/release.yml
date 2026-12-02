@@ -16,10 +16,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.2.0 # no floating major tag upstream
-      - name: The tag matches the package version
-        run: |
-          version="$(uv version --short)"
-          [ "v${version}" = "${GITHUB_REF_NAME}" ] || { echo "tag ${GITHUB_REF_NAME} != version ${version}"; exit 1; }
+      - name: The tag matches the package and plugin versions
+        run: .github/scripts/check-versions.sh "${GITHUB_REF_NAME}"
       - run: uv build
       - uses: pypa/gh-action-pypi-publish@release/v1
 
