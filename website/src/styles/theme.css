@@ -1,0 +1,15 @@
+/* Orbee colors, from the logo: navy #0B1F3A and honey #F6B91A. */
+
+/* Dark theme (Starlight's default): honey accents on the dark background. */
+:root {
+  --sl-color-accent-low: #3d2e06;
+  --sl-color-accent: #f6b91a;
+  --sl-color-accent-high: #fbd977;
+}
+
+/* Light theme: navy accents, honey for the soft highlights. */
+:root[data-theme='light'] {
+  --sl-color-accent-low: #fbe8b4;
+  --sl-color-accent: #0b1f3a;
+  --sl-color-accent-high: #0b1f3a;
+}

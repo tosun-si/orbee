@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 -10 196 196" role="img" aria-label="Orbee">
+  <title>Orbee</title>
+  <style>@media (prefers-color-scheme: dark) { .ink { stroke: #E6ECF5 } .ink [fill="#0B1F3A"] { fill: #E6ECF5 } }</style>
+  <defs>
+    <!-- the part of the orbit behind the bee is cut where the wings and the body are -->
+    <mask id="behind" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200">
+      <rect width="200" height="200" fill="#fff"/>
+      <g transform="rotate(18 100 104)" fill="#000" stroke="#000" stroke-width="18">
+        <ellipse cx="66" cy="88" rx="30" ry="15" transform="rotate(-22 66 88)"/>
+        <ellipse cx="134" cy="88" rx="30" ry="15" transform="rotate(22 134 88)"/>
+        <ellipse cx="100" cy="110" rx="23" ry="31"/>
+        <circle cx="100" cy="63" r="15"/>
+      </g>
+    </mask>
+    <clipPath id="body"><ellipse cx="100" cy="110" rx="23" ry="31"/></clipPath>
+  </defs>
+  <g class="ink" fill="none" stroke="#0B1F3A" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <!-- orbit, back half -->
+    <g mask="url(#behind)">
+      <path transform="translate(100 116) rotate(-15)" d="M -92 0 A 92 30 0 0 1 92 0"/>
+    </g>
+    <g transform="rotate(18 100 104)">
+      <!-- antennae -->
+      <path d="M93 51 Q89 38 81 31 M107 51 Q111 38 119 31"/>
+      <circle cx="80" cy="30" r="4" fill="#0B1F3A" stroke="none"/>
+      <circle cx="120" cy="30" r="4" fill="#0B1F3A" stroke="none"/>
+      <!-- wings -->
+      <ellipse cx="66" cy="88" rx="30" ry="15" transform="rotate(-22 66 88)"/>
+      <ellipse cx="134" cy="88" rx="30" ry="15" transform="rotate(22 134 88)"/>
+      <!-- body, stripes, sting -->
+      <ellipse cx="100" cy="110" rx="23" ry="31" fill="#F6B91A"/>
+      <g clip-path="url(#body)" fill="#0B1F3A" stroke="none">
+        <rect x="70" y="99" width="60" height="7"/>
+        <rect x="70" y="117" width="60" height="7"/>
+      </g>
+      <path d="M97 143 L100 148 L103 143" fill="#0B1F3A" stroke-width="5"/>
+      <!-- head -->
+      <circle cx="100" cy="63" r="15" fill="#0B1F3A" stroke="none"/>
+    </g>
+    <!-- orbit, front half, and the satellite on it -->
+    <g transform="translate(100 116) rotate(-15)">
+      <path d="M 92 0 A 92 30 0 0 1 -92 0"/>
+      <circle cx="75.4" cy="17.2" r="8" fill="#F6B91A" stroke-width="6"/>
+    </g>
+  </g>
+</svg>

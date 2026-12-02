@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/orbee-dark.svg">
+  <img src="docs/assets/orbee.svg" alt="Orbee: a bee on an orbit" width="120">
+</picture>
+
 # Orbee
 
 [![PyPI](https://img.shields.io/pypi/v/orbee)](https://pypi.org/project/orbee/)

@@ -8,6 +8,9 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Orbee',
+      logo: { light: './src/assets/orbee.svg', dark: './src/assets/orbee-dark.svg' },
+      favicon: '/favicon.svg',
+      customCss: ['./src/styles/theme.css'],
       description:
         'Understand your Google Cloud platform across projects: what changed, what failed, who has access. Read-only, for people and AI agents.',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/tosun-si/orbee' }],
