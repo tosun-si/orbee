@@ -20,12 +20,15 @@ across all the projects of an organization at once:
 
 - What changed since yesterday, and who changed it?
 - What failed last night on this team's projects?
-- Which changes came right before this incident?
+- What happened to this service: what failed, and which change came right before?
 - Who has access to this resource, and through which group or inherited binding?
 
 Orbee is **read-only** and needs **no setup**: it reads the audit logs and the workload logs
 Google already keeps in every project, and links every answer to its evidence in the Google
 Cloud console.
+
+Ask from a terminal (`orbee`) or from an AI agent: the MCP server and the Claude Code plugin give
+Claude, Gemini CLI or any MCP client the same answers, with the same evidence.
 
 > Status: alpha. `orbee incident`, `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer, BigQuery),
 > `orbee access`, `orbee coverage`, the MCP server and the Claude Code plugin work end to end; see
