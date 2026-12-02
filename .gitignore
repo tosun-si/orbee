@@ -16,3 +16,6 @@ dist/
 # IntelliJ / PyCharm project files
 .idea/
 *.iml
+
+# macOS Finder metadata
+.DS_Store
