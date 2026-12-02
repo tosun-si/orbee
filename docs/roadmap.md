@@ -41,14 +41,17 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 - [x] `orbee brief` / `morning_brief`: failures, changes and sensitive changes since yesterday, per team
 - [x] Ownership file: teams ↔ projects ↔ workloads (TOML), what no team owns reported as unassigned
 
-## Next
-
-### v0.4: deeper answers
+### v0.4.0: exact 5xx, metrics around an incident
 
 - [x] 5xx counts from Cloud Monitoring (request_count) beside the log entries read, exact even
       when a service is noisy, in `orbee failures` and `orbee brief`
 - [x] Metrics around an incident start: requests, 5xx, p95 latency and instances of the failing Cloud
       Run services, before and after, and when the 5xx began per the metrics
+
+## Next
+
+### v0.5: who can reach what, and where else to look
+
 - [ ] Inherited bindings and nested groups expanded (Policy Analyzer, Cloud Identity): "can X
       access Y", through which group or parent
 - [ ] Related projects of an incident found without being named (Shared VPC host from Compute)
