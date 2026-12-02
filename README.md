@@ -1,6 +1,14 @@
 # Orbee
 
+[![PyPI](https://img.shields.io/pypi/v/orbee)](https://pypi.org/project/orbee/)
+[![Python](https://img.shields.io/pypi/pyversions/orbee)](https://pypi.org/project/orbee/)
+[![CI](https://github.com/tosun-si/orbee/actions/workflows/ci.yml/badge.svg)](https://github.com/tosun-si/orbee/actions/workflows/ci.yml)
+[![Docs](https://github.com/tosun-si/orbee/actions/workflows/docs.yml/badge.svg)](https://tosun-si.github.io/orbee/)
+[![License](https://img.shields.io/pypi/l/orbee)](LICENSE)
+
 **Understand your Google Cloud platform. Across projects. With context.**
+
+📖 **Documentation: [tosun-si.github.io/orbee](https://tosun-si.github.io/orbee/)**
 
 Orbee answers the questions a platform team asks every morning and during every incident,
 across all the projects of an organization at once:
@@ -14,10 +22,10 @@ Orbee is **read-only** and needs **no setup**: it reads the audit logs and the w
 Google already keeps in every project, and links every answer to its evidence in the Google
 Cloud console.
 
-> Status: pre-alpha. `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer, BigQuery), `orbee coverage` and
-> the MCP server work end to end; see [the roadmap](docs/roadmap.md).
-> Documentation: [tosun-si.github.io/orbee](https://tosun-si.github.io/orbee/). A demo guide, commands and
-> agent prompts: [orbee-demo](https://github.com/tosun-si/orbee-demo).
+> Status: alpha. `orbee incident`, `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer, BigQuery),
+> `orbee access`, `orbee coverage`, the MCP server and the Claude Code plugin work end to end; see
+> [the roadmap](docs/roadmap.md). A demo guide, commands and agent prompts:
+> [orbee-demo](https://github.com/tosun-si/orbee-demo).
 
 ## Quick start
 
