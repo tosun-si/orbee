@@ -15,7 +15,7 @@ Terraform module creates the aggregated log sink, the dataset and their read acc
 
 ```hcl
 module "orbee" {
-  source = "git::https://github.com/tosun-si/orbee.git//terraform/modules/org-setup?ref=v0.2.0"
+  source = "git::https://github.com/tosun-si/orbee.git//terraform/modules/org-setup?ref=v0.3.0"
 
   project_id        = "my-platform-tools"
   parent_type       = "organization"

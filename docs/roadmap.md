@@ -34,14 +34,14 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 - [x] Claude Code plugin (marketplace in this repo) and the `orbee` Agent Skill
 - [x] Documentation site: [tosun-si.github.io/orbee](https://tosun-si.github.io/orbee/)
 
-## Next
-
-### v0.3: a reliable incident start, the morning brief
+### v0.3.0: a reliable incident start, the morning brief
 
 - [x] Incident start found on noisy projects: failures read further back until a quiet period, the
       start bounded by the window's first failure when it stays cut
 - [x] `orbee brief` / `morning_brief`: failures, changes and sensitive changes since yesterday, per team
 - [x] Ownership file: teams ↔ projects ↔ workloads (TOML), what no team owns reported as unassigned
+
+## Next
 
 ### v0.4: deeper answers
 
