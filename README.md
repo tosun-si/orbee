@@ -16,7 +16,8 @@ Cloud console.
 
 > Status: pre-alpha. `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer, BigQuery), `orbee coverage` and
 > the MCP server work end to end; see [the roadmap](docs/roadmap.md).
-> A demo guide, commands and agent prompts: [orbee-demo](https://github.com/tosun-si/orbee-demo).
+> Documentation: [tosun-si.github.io/orbee](https://tosun-si.github.io/orbee/). A demo guide, commands and
+> agent prompts: [orbee-demo](https://github.com/tosun-si/orbee-demo).
 
 ## Quick start
 

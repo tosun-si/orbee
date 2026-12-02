@@ -1,0 +1,45 @@
+---
+title: Orbee
+description: Understand your Google Cloud platform across projects — what changed, what failed, who has access — read-only, with evidence, for people and AI agents.
+template: splash
+hero:
+  tagline: What changed, what failed, who has access and what happened to a service, across every project of a Google Cloud organization. Read-only, no setup, with evidence.
+  actions:
+    - text: Get started
+      link: start/introduction/
+      icon: right-arrow
+    - text: Use it from Claude Code
+      link: agents/claude-code-plugin/
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <Card title="What happened to this service?" icon="magnifier">
+    `orbee incident` splits the failures into episodes and ranks the changes before each one as
+    leads, by a rule anyone can check. Hypotheses, never causes.
+  </Card>
+  <Card title="What failed?" icon="warning">
+    Cloud Run 5xx, crashes and job executions, failed BigQuery jobs, Airflow tasks on Composer,
+    grouped per error across every project.
+  </Card>
+  <Card title="What changed?" icon="pencil">
+    Every deployment, IAM binding and configuration change of the organization, 400 days back,
+    read where Google already keeps it.
+  </Card>
+  <Card title="Who has access?" icon="seti:lock">
+    Every IAM binding of the organization in one search, with what is public, granted to a person
+    as owner, or open to another domain.
+  </Card>
+</CardGrid>
+
+## Built for agents
+
+Orbee answers through an MCP server, and every answer states its source, window, collection time
+and blind spots. An agent can then tell "nothing failed" from "I could not read that project".
+
+```bash
+uv tool install orbee
+/plugin install orbee --marketplace tosun-si/orbee    # in Claude Code: the MCP server and its skill
+```

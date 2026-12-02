@@ -1,0 +1,66 @@
+---
+title: MCP tools
+description: The read-only tools of the Orbee MCP server and their parameters.
+---
+
+Every tool is read-only (`readOnlyHint`) and returns the [answer contract](../answer-contract/)
+with its facts.
+
+## investigate_incident
+
+One incident in one call: the failures of a project (or one workload) split into episodes, the
+changes around the start of each ranked as leads, the access to the failing workloads.
+
+| Parameter | Default | |
+|---|---|---|
+| `project` | required | the project where it fails |
+| `workload` | all | a Cloud Run service or job, a Composer environment, a principal |
+| `since` | `24h` | how far back to look for failures |
+| `lookback` | `1h` | how far before the start of an episode to look for changes |
+| `at` | latest | the episode at this time (ISO 8601, UTC) |
+| `related_projects` | none | also read the changes of these projects: a Shared VPC host, shared secrets or databases |
+
+Returns `episodes` (each with `top_lead`), `leads` and a `timeline` for the detailed episode,
+`lead_rule`, `access`, `changes_read_in`, `not_checked` and `start_uncertain`.
+
+## list_failures
+
+| Parameter | Default | |
+|---|---|---|
+| `projects` | every project under the organization | project IDs |
+| `since` | `24h` | window ending now |
+| `service` | all | `cloud_run`, `bigquery`, `composer` |
+| `kind` | all | `request` (5xx), `container`, `application`, `job_execution`, `job`, `task`... |
+| `workload` | all | workloads containing this text |
+| `max_groups` | `50` | most recent failure groups returned |
+| `detail` | `false` | full messages (tracebacks) instead of first lines |
+| `limit` | `500` | maximum error entries read per project |
+
+Returns a `summary` per project, product and kind first, then the groups.
+
+## list_changes
+
+| Parameter | Default | |
+|---|---|---|
+| `since` | `24h` | window length |
+| `until` | now | end of the window: a failure's `first_seen` gives what changed just before it |
+| `projects` | the organization and its projects | project IDs |
+| `method`, `resource`, `actor` | all | texts to contain, any case, applied before the limit |
+| `limit` | `100` | maximum number of changes returned |
+| `source` | configured | `logging` or `bigquery` |
+
+## list_access
+
+| Parameter | Default | |
+|---|---|---|
+| `member`, `role`, `resource` | all | texts to contain, any case |
+| `risky_only` | `false` | only bindings with a risk |
+| `limit` | `5000` | maximum number of bindings returned |
+
+## coverage
+
+`since` (default `7d`), `source`. Which projects Orbee sees, and its blind spots.
+
+## doctor
+
+`projects`, `source`. Which permissions the caller misses, and the commands that grant them.

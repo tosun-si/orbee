@@ -1,0 +1,80 @@
+---
+title: CLI
+description: Every orbee command and option.
+---
+
+Every command takes `-o json` (`--output json`) for the same answer as JSON, with evidence links.
+Windows are written `30m`, `24h` or `7d`.
+
+## orbee incident
+
+What failed, what changed just before, and which changes are leads, on one timeline.
+
+| Option | Default | |
+|---|---|---|
+| `-p`, `--project` | required | the project where it fails |
+| `--workload` | all | only this workload: a Cloud Run service or job, a Composer environment |
+| `--since` | `24h` | how far back to look for failures |
+| `--lookback` | `1h` | how far before the start of an episode to look for changes |
+| `--at` | latest | investigate the episode at this time (UTC) |
+| `--related` | none | also read the changes of this project (repeatable): a Shared VPC host, shared secrets |
+
+## orbee failures
+
+| Option | Default | |
+|---|---|---|
+| `-p`, `--project` | every project under `ORBEE_PARENT` | project ID (repeatable) |
+| `--since` | `24h` | look-back window |
+| `--service` | all | `cloud_run`, `bigquery` or `composer` |
+| `--kind` | all | `request` (5xx), `container`, `application`, `job_execution`, `job`, `task`, `dag_import`, `component` |
+| `--workload` | all | workloads (service, job, environment, principal) containing this text |
+| `--limit` | `500` | maximum error entries read per project |
+
+## orbee changes
+
+| Option | Default | |
+|---|---|---|
+| `--since` | `24h` | look-back window |
+| `-p`, `--project` | the parent and every project under it | project ID (repeatable) |
+| `--method` | all | methods containing this text: `UpdateProject`, `SetIamPolicy` |
+| `--resource` | all | resource names containing this text |
+| `--actor` | all | principals containing this text: `alice@` |
+| `--limit` | `200` | maximum number of changes shown |
+| `--source` | `logging` | `logging` (Cloud Logging, 400 days) or `bigquery` ([BigQuery source](../bigquery-source/)) |
+
+## orbee access
+
+| Option | Default | |
+|---|---|---|
+| `--member` | all | members containing this text: `alice@`, `group:platform`, `allUsers` |
+| `--role` | all | roles containing this text: `roles/owner`, `storage` |
+| `--resource` | all | resources containing this text: a project, bucket or dataset |
+| `--risky` | off | only bindings with a risk: public, basic role to a person, external |
+| `--limit` | `5000` | maximum number of bindings read |
+
+## orbee coverage
+
+| Option | Default | |
+|---|---|---|
+| `--since` | `7d` | window for the last change of each project |
+| `--source` | `logging` | where to read the audit logs |
+
+## orbee doctor
+
+| Option | Default | |
+|---|---|---|
+| `-p`, `--project` | `ORBEE_PARENT` | check this project instead (repeatable) |
+| `--member` | `MEMBER` | principal to grant in the printed commands: `group:platform@example.com` |
+| `--source` | `logging` | `bigquery` also checks the dataset and its project |
+
+## orbee mcp
+
+Serves the same questions as MCP tools over stdio. See [MCP server](../../agents/mcp-server/).
+
+## Exit codes
+
+| Code | Means |
+|---|---|
+| `0` | complete answer |
+| `1` | error: invalid argument, missing setting, no source readable |
+| `3` | partial answer: a project unreachable, a read cut at its limit, a blind spot, a permission missing |
