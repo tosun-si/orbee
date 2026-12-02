@@ -23,14 +23,14 @@ class AuditEventSource(Protocol):
         ...
 
     def list_changes(
-        self, scope: Scope, limit: int, parent: str | None = None, match: ChangeFilter = NO_FILTER
+        self, scope: Scope, limit: int, containers: Sequence[str] = (), match: ChangeFilter = NO_FILTER
     ) -> list[ChangeEvent]:
         """At most `limit` changes in the scope matching `match`, most recent first. Raises SourceUnavailableError.
 
         The filter is applied at the source, before the limit: a narrow question reads far back.
 
-        `parent` (`organizations/1`, `folders/2`) adds the changes made on the parent itself, such
-        as an organization IAM binding; a source that covers the whole parent already has them.
+        `containers` (`organizations/1`, `folders/2`) add the changes made on them, such as an
+        organization IAM binding; a source that covers the whole parent already has them.
         """
         ...
 
@@ -77,6 +77,10 @@ class ProjectDirectory(Protocol):
 
         Raises SourceUnavailableError when the parent cannot be browsed.
         """
+        ...
+
+    def ancestors(self, project: str) -> list[str]:
+        """The folders and organization above `project`, closest first. Raises SourceUnavailableError."""
         ...
 
 

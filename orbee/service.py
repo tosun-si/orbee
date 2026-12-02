@@ -40,6 +40,7 @@ def list_changes(
     logs: FailureSource | None = None,
     match: ChangeFilter = NO_FILTER,
     until: datetime | None = None,
+    containers: Iterable[str] = (),
 ) -> ChangesReport:
     """What changed on the platform from `since` until now, most recent first.
 
@@ -65,7 +66,10 @@ def list_changes(
     end = min(until, collected_at) if until is not None else collected_at
     scope = Scope(since=since, until=end, projects=named - unreachable.keys())
     # One extra row tells a complete answer from a cut one.
-    found = source.list_changes(scope, limit=limit + 1, parent=discovered_under, match=match)
+    read_in = ([discovered_under] if discovered_under else []) + [
+        item for item in containers if item != discovered_under
+    ]
+    found = source.list_changes(scope, limit=limit + 1, containers=read_in, match=match)
     events = sorted(found, key=attrgetter("timestamp"), reverse=True)
     return ChangesReport(
         source=source.description,
@@ -271,6 +275,8 @@ def investigate_incident(
     logs: FailureSource | None = None,
     failure_limit: int = 2000,
     change_limit: int = 1000,
+    related: Iterable[str] = (),
+    directory: ProjectDirectory | None = None,
 ) -> IncidentReport:
     """One incident of `project` (or one workload): its failures, the changes from `lookback` before
     its start to shortly after, and the changes ranked as leads by a stated rule.
@@ -296,19 +302,31 @@ def investigate_incident(
         (since if failures.truncated_projects and index == 0 else item.start) - lookback
         for index, item in enumerate(episodes)
     ]
+    # Beyond the project: the folders and organization above it, and the projects named as related
+    # (a Shared VPC host, a project of shared secrets).
+    ancestors: list[str] = []
+    ancestors_error = None
+    if directory is not None:
+        try:
+            ancestors = directory.ancestors(project)
+        except SourceUnavailableError as exc:
+            ancestors_error = str(exc)
+    others = [item for item in dict.fromkeys(related) if item != project]
     changes = list_changes(
         starts[0],
-        [project],
+        [project, *others],
         change_limit,
         source=audit,
         clock=clock,
         logs=logs,
         until=episodes[-1].start + AFTER_START,
+        containers=ancestors,
     )
     episode_leads = tuple(
         rank_leads(
             [change for change in changes.changes if begin <= change.timestamp <= item.start + AFTER_START],
             item.groups,
+            project,
         )
         for begin, item in zip(starts, episodes, strict=True)
     )
@@ -328,7 +346,19 @@ def investigate_incident(
         except SourceUnavailableError as exc:
             access_error = str(exc)
     return IncidentReport(
-        project, workload, failures, episodes, episode, changes, leads, lookback, access, access_error, episode_leads
+        project,
+        workload,
+        failures,
+        episodes,
+        episode,
+        changes,
+        leads,
+        lookback,
+        access,
+        access_error,
+        episode_leads,
+        changes_read_in=(project, *others, *ancestors),
+        ancestors_error=ancestors_error,
     )
 
 

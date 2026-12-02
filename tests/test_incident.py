@@ -18,6 +18,7 @@ from tests.conftest import (
     FakeAuditEventSource,
     FakeFailureSource,
     FakeIamPolicySource,
+    FakeProjectDirectory,
     make_binding,
     make_event,
     make_run_failure,
@@ -112,6 +113,25 @@ class TestRankLeads:
         ]
 
 
+class TestLeadsOutsideTheProject:
+    def test_given_changes_in_another_project_when_ranking_then_only_cross_cutting_ones_are_possible(self) -> None:
+        # given: a network change on the Shared VPC host, a service of the same name elsewhere
+        network = replace(
+            _change(40, "projects/net-host", "v1.compute.projects.enableXpnResource"), container="projects/net-host"
+        )
+        same_name = replace(_change(35, "projects/other/locations/l/services/checkout"), container="projects/other")
+
+        # when
+        leads = rank_leads([network, same_name], [_group(30)], project=PROJECT)
+
+        # then
+        assert [(lead.strength, lead.kind) for lead in leads] == [
+            (LeadStrength.POSSIBLE, LeadKind.CROSS_CUTTING),
+            (LeadStrength.UNLIKELY, LeadKind.OTHER),
+        ]
+        assert "outside the project" in leads[0].reason
+
+
 class TestInvestigateIncident:
     def test_given_two_episodes_when_investigating_then_ranks_the_changes_before_each_start(self) -> None:
         # given
@@ -134,6 +154,45 @@ class TestInvestigateIncident:
         ]
         assert len(audit.read_scopes) == 1
         assert audit.read_scopes[0].since == NOW - timedelta(minutes=360)
+
+    def test_given_related_projects_and_a_directory_when_investigating_then_reads_their_changes_too(self) -> None:
+        # given
+        org_change = replace(
+            _change(40, "organizations/123456789012", "SetIamPolicy"), container="organizations/123456789012"
+        )
+        host_change = replace(
+            _change(45, "projects/net-host", "v1.compute.firewalls.patch"), container="projects/net-host"
+        )
+        audit = FakeAuditEventSource([org_change, host_change])
+
+        # when
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=2),
+            failure_source=FakeFailureSource([make_run_failure(30, workload="checkout")]),
+            audit=audit,
+            clock=_clock,
+            related=["net-host"],
+            directory=FakeProjectDirectory(),
+        )
+
+        # then
+        assert report.changes_read_in == (PROJECT, "net-host", "folders/22", "organizations/123456789012")
+        assert {lead.change.container for lead in report.leads} == {"organizations/123456789012", "projects/net-host"}
+        assert all(lead.strength is LeadStrength.POSSIBLE for lead in report.leads)
+
+    def test_given_unreadable_folders_when_investigating_then_says_so_in_what_was_not_checked(self) -> None:
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=2),
+            failure_source=FakeFailureSource([make_run_failure(30, workload="checkout")]),
+            audit=FakeAuditEventSource(),
+            clock=_clock,
+            directory=FakeProjectDirectory(unavailable=True),
+        )
+
+        assert report.changes_read_in == (PROJECT,)
+        assert any("folders and organization" in gap for gap in payloads.incident(report)["not_checked"])
 
     def test_given_no_failure_when_investigating_then_reads_no_change(self) -> None:
         audit = FakeAuditEventSource([_change(35, f"{RUN}/checkout")])

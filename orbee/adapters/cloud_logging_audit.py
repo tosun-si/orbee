@@ -96,13 +96,12 @@ class CloudLoggingAuditEventSource:
         return f"Cloud Logging (Admin Activity audit logs, kept 400 days; without {', '.join(NOT_CHANGES)})"
 
     def list_changes(
-        self, scope: Scope, limit: int, parent: str | None = None, match: ChangeFilter = NO_FILTER
+        self, scope: Scope, limit: int, containers: Sequence[str] = (), match: ChangeFilter = NO_FILTER
     ) -> list[ChangeEvent]:
         if not scope.projects:
             raise InvalidScopeError("name at least one project, or set ORBEE_PARENT to read every project under it")
         names = [f"projects/{project}" for project in sorted(scope.projects)]
-        if parent:
-            names.append(parent)
+        names += [container for container in containers if container not in names]
         batches = [names[start : start + self._batch_size] for start in range(0, len(names), self._batch_size)]
         slices = self._slices(scope.since, scope.until, batches=len(batches))
         reads = [(batch, build_activity_filter(start, end, match)) for batch in batches for start, end in slices]

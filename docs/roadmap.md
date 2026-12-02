@@ -44,7 +44,9 @@ access boundaries are out of scope until stated otherwise.
 
 - [x] `orbee incident` / `investigate_incident`: failures split into episodes, the changes around
       each start ranked as leads by a stated rule, the access to the failing workloads
-- [ ] Changes outside the project: Shared VPC host, organization and folder IAM, shared secrets
+- [x] Changes outside the project: the folders and organization above it, related projects named by
+      the caller (Shared VPC host, shared secrets)
+- [ ] Related projects found without being named (Shared VPC host from Compute, needs a permission)
 - [ ] Metrics around the start (request count, latency, instances) from Cloud Monitoring
 
 ## Later, driven by real requests

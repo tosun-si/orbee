@@ -247,6 +247,10 @@ def incident(
     at: Annotated[
         datetime | None, typer.Option(help="Investigate the episode at this time (UTC), not the latest one.")
     ] = None,
+    related: Annotated[
+        list[str] | None,
+        typer.Option(help="Also read the changes of this project (repeatable): a Shared VPC host, shared secrets."),
+    ] = None,
     output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
 ) -> None:
     """What failed, what changed just before, and which changes are leads, on one timeline.
@@ -257,7 +261,9 @@ def incident(
     window, before = parse_window(since), parse_window(lookback)
     try:
         moment = at.replace(tzinfo=UTC) if at is not None and at.tzinfo is None else at
-        report = services().investigate_incident(project, datetime.now(UTC) - window, workload, before, moment)
+        report = services().investigate_incident(
+            project, datetime.now(UTC) - window, workload, before, moment, related or ()
+        )
     except OrbeeError as exc:
         _fail(exc)
 

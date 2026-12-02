@@ -34,7 +34,7 @@ class FakeAuditEventSource:
         self.read_scopes: list[Scope] = []
 
     def list_changes(
-        self, scope: Scope, limit: int, parent: str | None = None, match: ChangeFilter = NO_FILTER
+        self, scope: Scope, limit: int, containers: Sequence[str] = (), match: ChangeFilter = NO_FILTER
     ) -> list[ChangeEvent]:
         if self._unavailable:
             raise SourceUnavailableError("fake source is down")
@@ -43,7 +43,7 @@ class FakeAuditEventSource:
             event
             for event in self._events
             if scope.since <= event.timestamp < scope.until
-            and (not scope.projects or event.project_id in scope.projects or event.container == parent)
+            and (not scope.projects or event.project_id in scope.projects or event.container in containers)
             and match.matches(event)
         ]
         return sorted(matching, key=lambda event: event.timestamp, reverse=True)[:limit]
@@ -64,6 +64,11 @@ class FakeProjectDirectory:
     def __init__(self, projects: list[str] | None = None, unavailable: bool = False) -> None:
         self._projects = projects or []
         self._unavailable = unavailable
+
+    def ancestors(self, project: str) -> list[str]:
+        if self._unavailable:
+            raise SourceUnavailableError(f"cannot read the folders above {project}")
+        return ["folders/22", "organizations/123456789012"]
 
     def list_projects(self, parent: str) -> list[ProjectRef]:
         if self._unavailable:

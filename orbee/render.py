@@ -341,7 +341,10 @@ def incident_table(report: IncidentReport, console: Console) -> None:
         console.print(
             "\n[yellow]Incomplete:[/] failures or changes were cut at the limit; earlier ones may be missing."
         )
-    console.print("[dim]Not checked: changes outside the project (Shared VPC host, org IAM), metrics.[/]")
+    if report.changes_read_in:
+        console.print(f"[dim]Changes read in: {escape(', '.join(report.changes_read_in))}[/]")
+    for gap in payloads._not_checked(report):
+        console.print(f"[dim]Not checked: {escape(gap)}[/]")
 
 
 def incident_json(report: IncidentReport) -> str:

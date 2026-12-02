@@ -212,10 +212,13 @@ def access(report: AccessReport) -> dict[str, Any]:
     return payload
 
 
-NOT_CHECKED = (
-    "changes outside the project: Shared VPC host, organization or folder IAM, secrets or databases of other projects",
-    "metrics: latency, CPU, memory, instance count",
-)
+def _not_checked(report: IncidentReport) -> list[str]:
+    """What the incident answer does not cover, given where the changes were read."""
+    gaps = ["changes in projects not named in related_projects: a Shared VPC host, shared secrets or databases"]
+    if report.ancestors_error is not None:
+        gaps.append(f"changes on the folders and organization above the project ({report.ancestors_error})")
+    gaps.append("metrics: latency, CPU, memory, instance count")
+    return gaps
 
 
 def incident(
@@ -295,7 +298,8 @@ def incident(
             for grant in report.access
         ],
         "access_error": report.access_error,
-        "not_checked": list(NOT_CHECKED),
+        "changes_read_in": list(report.changes_read_in),
+        "not_checked": _not_checked(report),
     }
     if report.episode is None:
         payload["note"] = (

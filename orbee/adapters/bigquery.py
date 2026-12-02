@@ -6,6 +6,7 @@ folder) to a single table partitioned on `timestamp`: one query covers every pro
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 
 from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound
@@ -92,9 +93,9 @@ class BigQueryAuditEventSource:
         return f"BigQuery {self._dataset} (Admin Activity audit logs; without {', '.join(NOT_CHANGES)})"
 
     def list_changes(
-        self, scope: Scope, limit: int, parent: str | None = None, match: ChangeFilter = NO_FILTER
+        self, scope: Scope, limit: int, containers: Sequence[str] = (), match: ChangeFilter = NO_FILTER
     ) -> list[ChangeEvent]:
-        # The sink exports the parent's own entries with its projects': `parent` adds nothing.
+        # The sink exports the parent's own entries with its projects': `containers` add nothing.
         return [_to_event(row) for row in self._query(*build_changes_query(self._table, scope, limit, match))]
 
     def last_change_per_project(self, scope: Scope) -> dict[str, datetime]:

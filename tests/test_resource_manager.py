@@ -27,10 +27,18 @@ class _Projects:
             raise self._error
         return iter(self._projects)
 
+    def get_project(self, name: str):
+        if self._error:
+            raise self._error
+        return next(project for project in self._projects if f"projects/{project.project_id}" == name)
+
 
 class _Folders:
     def __init__(self, tree: dict[str, str]) -> None:
         self._tree = tree  # folder name → parent
+
+    def get_folder(self, name: str):
+        return SimpleNamespace(name=name, parent=self._tree[name])
 
     def search_folders(self, query: str):
         return iter(
@@ -78,3 +86,22 @@ class TestResourceManagerProjectDirectory:
         # when / then
         with pytest.raises(SourceUnavailableError, match="roles/browser"):
             directory.list_projects("organizations/1")
+
+
+class TestAncestors:
+    def test_given_a_project_in_nested_folders_when_reading_then_returns_them_closest_first(self) -> None:
+        # given
+        projects = _Projects([_project("api", "folders/11")])
+        folders = _Folders({"folders/10": "organizations/1", "folders/11": "folders/10"})
+
+        # when
+        ancestors = ResourceManagerProjectDirectory(projects, folders).ancestors("api")
+
+        # then
+        assert ancestors == ["folders/11", "folders/10", "organizations/1"]
+
+    def test_given_missing_role_when_reading_then_raises_source_unavailable(self) -> None:
+        directory = ResourceManagerProjectDirectory(_Projects([], PermissionDenied("denied")), _Folders({}))
+
+        with pytest.raises(SourceUnavailableError, match="resourcemanager"):
+            directory.ancestors("api")

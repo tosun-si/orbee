@@ -224,6 +224,13 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
             datetime | None,
             Field(description="Investigate the episode at this time (ISO 8601, UTC) instead of the latest one."),
         ] = None,
+        related_projects: Annotated[
+            list[str] | None,
+            Field(
+                description="Also read the changes of these projects: the Shared VPC host of the project, a project "
+                "of shared secrets or databases. The folders and organization above are always read."
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """One incident in one call: the failures of a project (or one workload) split into episodes,
         the changes around the start of the latest episode (or the one at `at`), and the changes
@@ -234,12 +241,16 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         Prefer it to list_failures + list_changes when asked what happened to a service. Leads follow
         `lead_rule` and are hypotheses: report the strongest with its evidence_url and its reason,
         never as a proven cause. `not_checked` lists what the answer does not cover: say it when no
-        strong lead is found. Find the project and workload first with list_failures if unknown.
+        strong lead is found, and suggest the related projects to read (Shared VPC host...). Find the
+        project and workload first with list_failures if unknown. A `possible` lead is not a strong one:
+        keep the strength the tool gives when you report it.
         """
         if at is not None and at.tzinfo is None:
             at = at.replace(tzinfo=UTC)  # a time without offset is read as UTC, like every answer
         report = _answer(
-            lambda: services().investigate_incident(project, _since(since, clock), workload, parse_window(lookback), at)
+            lambda: services().investigate_incident(
+                project, _since(since, clock), workload, parse_window(lookback), at, related_projects or ()
+            )
         )
         return payloads.incident(report)
 

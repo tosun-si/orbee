@@ -60,13 +60,15 @@ def _fake_services(
         list_access=lambda match, limit, risky_only: service.list_access(
             PARENT, match, limit, risky_only, source=iam or FakeIamPolicySource(), clock=utc_now
         ),
-        investigate_incident=lambda project, since, workload=None, lookback=timedelta(hours=1), at=None: (
+        investigate_incident=lambda project, since, workload=None, lookback=timedelta(hours=1), at=None, related=(): (
             service.investigate_incident(
                 project,
                 since,
                 workload,
                 lookback,
                 at,
+                related=related,
+                directory=directory,
                 failure_source=failures,
                 audit=audit,
                 clock=utc_now,

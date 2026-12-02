@@ -140,7 +140,7 @@ class TestListChanges:
         client = _Client([_entry("projects/solis-prd", 20), _entry(PARENT, 5), _entry("projects/solis-dev", 10)])
 
         # when
-        changes = CloudLoggingAuditEventSource(client).list_changes(WINDOW, limit=10, parent=PARENT)
+        changes = CloudLoggingAuditEventSource(client).list_changes(WINDOW, limit=10, containers=[PARENT])
 
         # then
         assert [change.container for change in changes] == [PARENT, "projects/solis-dev", "projects/solis-prd"]

@@ -36,7 +36,7 @@ class Services:
     doctor: Callable[[Iterable[str]], DoctorReport]
     list_access: Callable[[AccessFilter, int, bool], AccessReport]
     investigate_incident: Callable[..., IncidentReport]
-    """(project, since, workload=None, lookback=timedelta(hours=1), at=None)"""
+    """(project, since, workload=None, lookback=timedelta(hours=1), at=None, related=())"""
 
 
 def gcp_services(settings: Settings, audit_source: AuditSource | None = None) -> Services:
@@ -185,13 +185,15 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
             clock=utc_now,
             internal_domains=internal_domains,
         ),
-        investigate_incident=lambda project, since, workload=None, lookback=timedelta(hours=1), at=None: (
+        investigate_incident=lambda project, since, workload=None, lookback=timedelta(hours=1), at=None, related=(): (
             service.investigate_incident(
                 project,
                 since,
                 workload,
                 lookback,
                 at,
+                related=related,
+                directory=project_directory(),
                 failure_source=failure_source(),
                 audit=audit_event_source(),
                 clock=utc_now,

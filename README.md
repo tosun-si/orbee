@@ -127,6 +127,7 @@ exits with code `3`; when no project can be read, it fails with code `1`.
 orbee incident -p solis-dev --workload checkout --since 24h   # the latest episode, its leads, who can reach it
 orbee incident -p solis-dev --since 7d --at 2026-11-27T22:30  # the episode at that time
 orbee incident -p solis-dev -o json                            # every episode with its top lead
+orbee incident -p solis-dev --related net-host --since 3d      # also the Shared VPC host's changes
 ```
 
 The failures of a project, or one workload, are split into episodes: more than 30 minutes without
@@ -138,8 +139,11 @@ start of an episode becomes a lead, ranked by a rule anyone can check:
   dependency), or changes access, a secret, the network, a database or an API of the project;
 - **excluded**: after the first failure, so it cannot have started it (a fix, a rollback).
 
-Leads are hypotheses, never causes. The answer says what it did not check: changes outside the
-project (Shared VPC host, organization IAM) and metrics. When the failures were cut at the limit,
+Besides the project, the changes of the folders and organization above it are read, and those of
+the projects named with `--related` (a Shared VPC host, a project of shared secrets): a change
+there is possible when it is cross-cutting (network, IAM, secret, database, API), unlikely
+otherwise. Leads are hypotheses, never causes. The answer lists where it read the changes and
+what it did not check: other projects, metrics. When the failures were cut at the limit,
 the start is marked uncertain and the changes are read from the start of the window.
 
 ### Who has access: every IAM binding of the organization

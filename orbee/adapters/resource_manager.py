@@ -46,6 +46,27 @@ class ResourceManagerProjectDirectory:
             raise SourceUnavailableError(f"listing the projects under {parent} failed: {reason(exc)}") from exc
         return sorted(refs, key=lambda ref: ref.project_id)
 
+    def ancestors(self, project: str) -> list[str]:
+        """`folders/2`, `folders/1`, `organizations/3`: one get per level, a few levels in practice."""
+        chain: list[str] = []
+        try:
+            parent = self._projects.get_project(name=f"projects/{project}").parent
+            while parent:
+                chain.append(parent)
+                if not parent.startswith("folders/"):
+                    break
+                parent = self._folders.get_folder(name=parent).parent
+        except Forbidden as exc:
+            raise SourceUnavailableError(
+                f"cannot read the folders above {project}: you need resourcemanager.projects.get and "
+                "resourcemanager.folders.get"
+            ) from exc
+        except NotFound as exc:
+            raise SourceUnavailableError(f"project {project} not found") from exc
+        except GoogleAPICallError as exc:
+            raise SourceUnavailableError(f"reading the folders above {project} failed: {reason(exc)}") from exc
+        return chain
+
     def _subtree(self, parent: str) -> set[str]:
         """`parent` and every active folder below it."""
         children: dict[str, list[str]] = defaultdict(list)

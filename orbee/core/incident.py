@@ -89,8 +89,14 @@ class Lead:
     methods: tuple[str, ...] = ()
 
 
-def rank_leads(changes: Iterable[ChangeEvent], groups: Iterable[FailureGroup]) -> tuple[Lead, ...]:
-    """The changes as leads for the failures, one per resource, strongest, most related and closest first."""
+def rank_leads(
+    changes: Iterable[ChangeEvent], groups: Iterable[FailureGroup], project: str | None = None
+) -> tuple[Lead, ...]:
+    """The changes as leads for the failures, one per resource, strongest, most related and closest first.
+
+    With `project`, a change made elsewhere (a folder, the organization, a related project) cannot
+    touch the failing workload: it is possible when cross-cutting, unlikely otherwise.
+    """
     groups = tuple(groups)
     if not groups:
         return ()
@@ -98,7 +104,7 @@ def rank_leads(changes: Iterable[ChangeEvent], groups: Iterable[FailureGroup]) -
     workloads = {group.latest.workload.lower() for group in groups if group.latest.workload != "unknown"}
     by_resource: dict[tuple[str, bool], list[Lead]] = {}
     for change in changes:
-        lead = _lead(change, first_failure, workloads)
+        lead = _lead(change, first_failure, workloads, project)
         # Before and after the start are told apart: a rollback is not the change it undoes.
         # Cloud Run v1 (`namespaces/p/services/s`) and v2 (`projects/p/locations/l/services/s`) name the same service.
         workload = _workload_of(change)
@@ -118,11 +124,12 @@ def _merge(leads: list[Lead]) -> Lead:
     return replace(best, changes=len(leads), methods=methods)
 
 
-def _lead(change: ChangeEvent, first_failure: datetime, workloads: set[str]) -> Lead:
+def _lead(change: ChangeEvent, first_failure: datetime, workloads: set[str], project: str | None) -> Lead:
     before = (first_failure - change.timestamp).total_seconds()
     delay = _duration(abs(before))
-    touched = next((name for name in sorted(workloads) if _touches(change, name)), None)
-    other = _workload_of(change) if touched is None else None
+    outside = project is not None and change.project_id != project
+    touched = None if outside else next((name for name in sorted(workloads) if _touches(change, name)), None)
+    other = _workload_of(change) if touched is None and not outside else None
     kind = (
         LeadKind.WORKLOAD
         if touched is not None
@@ -134,6 +141,14 @@ def _lead(change: ChangeEvent, first_failure: datetime, workloads: set[str]) -> 
     )
     if before < 0:
         return Lead(change, LeadStrength.EXCLUDED, kind, f"{delay} after the first failure", before)
+    if outside:
+        where = change.project_id or change.container
+        if kind is LeadKind.CROSS_CUTTING:
+            reason = f"cross-cutting change in {where}, outside the project, {delay} before"
+            return Lead(change, LeadStrength.POSSIBLE, kind, reason, before)
+        return Lead(
+            change, LeadStrength.UNLIKELY, kind, f"change in {where}, outside the project, {delay} before", before
+        )
     close = before <= STRONG_DELAY.total_seconds()
     if kind is LeadKind.WORKLOAD:
         strength = LeadStrength.STRONG if close else LeadStrength.POSSIBLE
@@ -234,6 +249,9 @@ class IncidentReport:
     access: tuple[Grant, ...] | None = None
     access_error: str | None = None
     episode_leads: tuple[tuple[Lead, ...], ...] = ()
+    changes_read_in: tuple[str, ...] = ()
+    """Where the changes were read: the project, the related projects, the folders and organization above."""
+    ancestors_error: str | None = None
     """The leads of every episode, in the order of `episodes`."""
 
     @property
