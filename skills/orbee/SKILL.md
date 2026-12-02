@@ -64,6 +64,27 @@ known: it splits the failures into episodes and ranks the changes around each st
 - Access findings name real people and exposures: report them plainly, do not speculate about
   intent.
 
+## Example: "Did a change break our public services this week?"
+
+Call, in this order:
+
+```text
+list_access(member="allUsers", role="run.invoker")            # which services are public
+list_failures(since="7d", service="cloud_run", kind="request") # which of them had 5xx
+investigate_incident(project="<p>", workload="<svc>", since="7d")  # per failing service
+investigate_incident(project="<p>", workload="<svc>", since="7d", at="<episode start>")  # an older episode
+```
+
+Write the answer like this:
+
+```text
+Window 2026-11-24 23:12 → 2026-12-01 23:13 UTC, collected 23:13 UTC, 84 projects, none unreadable.
+- keycloak (solis-dev, public): 162 × 503 from 11-27 22:20:52. Strong lead: UpdateService keycloak
+  by ci@solis-dev, 18 s before the first 503 [change] [503]. A hypothesis to check, not a proven cause.
+- api (billing-prd, public): 7 000 × 500, ongoing. No lead in the project, its folders or the
+  organization; not checked: other projects (Shared VPC host?), metrics.
+```
+
 ## When a tool fails
 
 A tool error names the missing permission or the unreadable source. Relay it as is, then call
