@@ -13,6 +13,9 @@ export default defineConfig({
       customCss: ['./src/styles/theme.css'],
       // the card shown when a docs link is shared (Slack, LinkedIn, X...)
       head: [
+        // PNG fallbacks: browsers without SVG favicons, and the iOS home screen icon
+        { tag: 'link', attrs: { rel: 'icon', type: 'image/png', sizes: '32x32', href: '/orbee/favicon-32.png' } },
+        { tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/orbee/apple-touch-icon.png' } },
         { tag: 'meta', attrs: { property: 'og:image', content: 'https://tosun-si.github.io/orbee/og.png' } },
         { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } },
       ],
