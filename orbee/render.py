@@ -254,6 +254,11 @@ def _header(source: str, scope: Scope, collected_at: datetime, console: Console,
     console.print()
 
 
+def _count(n: int, singular: str, plural: str | None = None) -> str:
+    """`1 request`, `2 requests`: the noun agrees with the count."""
+    return f"{n:,} {singular if n == 1 else plural or singular + 's'}"
+
+
 def _fmt(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -363,7 +368,7 @@ def incident_table(report: IncidentReport, console: Console) -> None:
         console.print(f"[bold]Episodes[/]  {len(report.episodes)}; the others started {others} UTC (--at to pick one)")
     console.print(
         f"[bold]Failures[/]  start {_fmt(report.first_failure)}, last {_fmt(report.last_failure)} UTC, "
-        f"{len(report.episode.groups)} groups"
+        f"{_count(len(report.episode.groups), 'group')}"
     )
     table = Table()
     for column in ("First seen", "Workload", "What", "Entries", "Error"):
@@ -461,21 +466,22 @@ def brief_table(report: Brief, console: Console, max_failures: int = 5, max_sens
     for section in report.teams:
         if section.quiet:
             continue
-        requests = f" · {section.requests_failed:,} 5xx requests" if failures.server_errors is not None else ""
+        requests = f" · {_count(section.requests_failed, '5xx request')}" if failures.server_errors is not None else ""
         console.print(
-            f"[bold]{escape(section.name)}[/]  {section.failed_entries} failed entries in "
-            f"{len(section.failures)} groups{requests} · {len(section.changes)} changes · "
+            f"[bold]{escape(section.name)}[/]  {_count(section.failed_entries, 'failed entry', 'failed entries')} in "
+            f"{_count(len(section.failures), 'group')}{requests} · {_count(len(section.changes), 'change')} · "
             f"[{'red' if section.sensitive else 'dim'}]{len(section.sensitive)} sensitive[/]"
         )
         for item in section.server_errors[:max_failures]:
             console.print(
-                f"  [red]✗[/] {escape(item.project_id)}/{escape(item.service)} {item.count:,} requests "
+                f"  [red]✗[/] {escape(item.project_id)}/{escape(item.service)} {_count(item.count, 'request')} "
                 f"answered {item.status} [dim](Cloud Monitoring)[/]"
             )
         for group in sorted(section.failures, key=lambda item: item.count, reverse=True)[:max_failures]:
             failure = group.latest
             console.print(
-                f"  [red]✗[/] {escape(failure.project_id)}/{escape(failure.workload)} {group.count} entries: "
+                f"  [red]✗[/] {escape(failure.project_id)}/{escape(failure.workload)} "
+                f"{_count(group.count, 'entry', 'entries')}: "
                 f"{escape(failure.headline[:100])} [dim](last {_fmt(group.last_seen)})[/]"
             )
         if len(section.failures) > max_failures:

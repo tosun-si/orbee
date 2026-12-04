@@ -236,6 +236,29 @@ class TestBrief:
         assert payload["sources"][-1] == "fake metrics"
         assert payload["teams"][0]["requests_failed"] == 940
 
+    def test_given_single_counts_when_rendering_then_nouns_agree_with_the_count(self) -> None:
+        # given: one failure logged, one 5xx counted, no change
+        report = service.brief(
+            NOW - timedelta(hours=24),
+            None,
+            failure_source=FakeFailureSource([make_run_failure(5, "billing-prd", workload="invoices")]),
+            audit=FakeAuditEventSource(),
+            clock=_clock,
+            directory=FakeProjectDirectory(["billing-prd"]),
+            parent="organizations/1",
+            metrics=FakeRequestMetrics([make_count("billing-prd", "invoices", 503, 1)]),
+        )
+
+        # when
+        out = StringIO()
+        render.brief_table(report, Console(file=out, width=200, color_system=None))
+        text = out.getvalue()
+
+        # then
+        assert "1 failed entry in 1 group · 1 5xx request · 0 changes" in text
+        assert "billing-prd/invoices 1 request answered 503" in text
+        assert "billing-prd/invoices 1 entry:" in text
+
 
 class _MonitoringClient:
     def __init__(self, series=None, errors: dict[str, Exception] | None = None) -> None:
