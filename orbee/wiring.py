@@ -24,6 +24,8 @@ from orbee.core.permissions import DoctorReport
 from orbee.core.scope import parse_parent
 from orbee.settings import Settings
 
+CLOUD_PLATFORM = "https://www.googleapis.com/auth/cloud-platform"
+
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
@@ -59,10 +61,21 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
     on_bigquery = (audit_source or settings.audit_source) is AuditSource.BIGQUERY
 
     @cache
+    def credentials():
+        # One set of credentials for every client, its token fetched once: each client finding its
+        # own, and parallel calls refreshing it each, cost a token request (and a TLS handshake) apiece.
+        import google.auth
+        from google.auth.transport.requests import Request
+
+        found, _ = google.auth.default(scopes=[CLOUD_PLATFORM])
+        found.refresh(Request())
+        return found
+
+    @cache
     def logging_client():
         from google.cloud import logging as cloud_logging
 
-        return cloud_logging.Client(project=settings.project)
+        return cloud_logging.Client(project=settings.project, credentials=credentials())
 
     @cache
     def audit_event_source():
@@ -76,7 +89,7 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
         from orbee.adapters.bigquery import BigQueryAuditEventSource
 
         return BigQueryAuditEventSource(
-            bigquery.Client(project=settings.project),
+            bigquery.Client(project=settings.project, credentials=credentials()),
             project=settings.project,
             dataset=settings.audit_dataset,
             max_bytes_billed=settings.max_bytes_billed,
@@ -86,7 +99,19 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
     def projects_client():
         from google.cloud import resourcemanager_v3
 
-        return resourcemanager_v3.ProjectsClient()
+        return resourcemanager_v3.ProjectsClient(credentials=credentials())
+
+    @cache
+    def folders_client():
+        from google.cloud import resourcemanager_v3
+
+        return resourcemanager_v3.FoldersClient(credentials=credentials())
+
+    @cache
+    def organizations_client():
+        from google.cloud import resourcemanager_v3
+
+        return resourcemanager_v3.OrganizationsClient(credentials=credentials())
 
     @cache
     def failure_source():
@@ -104,37 +129,38 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
 
         from orbee.adapters.cloud_monitoring import CloudMonitoringRequestMetrics
 
-        return CloudMonitoringRequestMetrics(monitoring_v3.MetricServiceClient())
+        return CloudMonitoringRequestMetrics(monitoring_v3.MetricServiceClient(credentials=credentials()))
 
     @cache
     def project_directory():
-        from google.cloud import resourcemanager_v3
 
         from orbee.adapters.resource_manager import ResourceManagerProjectDirectory
 
-        return ResourceManagerProjectDirectory(projects_client(), resourcemanager_v3.FoldersClient())
+        return ResourceManagerProjectDirectory(projects_client(), folders_client())
 
     @cache
     def permission_checker():
-        from google.cloud import bigquery, resourcemanager_v3
+        from google.cloud import bigquery
 
         from orbee.adapters.iam import GcpPermissionChecker
 
         return GcpPermissionChecker(
-            resourcemanager_v3.OrganizationsClient(),
-            resourcemanager_v3.FoldersClient(),
+            organizations_client(),
+            folders_client(),
             projects_client(),
-            bigquery.Client(project=settings.project),
+            bigquery.Client(project=settings.project, credentials=credentials()),
         )
 
     @cache
     def iam_policy_source():
-        from google.cloud import asset_v1, resourcemanager_v3
+        from google.cloud import asset_v1
 
         from orbee.adapters.cloud_asset import CloudAssetIamPolicySource
 
         # Cloud Asset needs a quota project with its API on: user credentials have none by default.
-        client = asset_v1.AssetServiceClient(client_options={"quota_project_id": settings.project})
+        client = asset_v1.AssetServiceClient(
+            credentials=credentials(), client_options={"quota_project_id": settings.project}
+        )
 
         def projects() -> list[tuple[str, str]]:
             return [
@@ -145,7 +171,7 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
         def organization_domain(parent: str) -> str | None:
             if not parent.startswith("organizations/"):
                 return None
-            return resourcemanager_v3.OrganizationsClient().get_organization(name=parent).display_name
+            return organizations_client().get_organization(name=parent).display_name
 
         return CloudAssetIamPolicySource(client.search_all_iam_policies, projects, organization_domain)
 
