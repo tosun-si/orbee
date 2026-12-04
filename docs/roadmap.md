@@ -64,6 +64,13 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 - [ ] Existing sink mode: read an audit dataset or log bucket the organization already exports to
 - [ ] Change noise filter configurable (methods left out are fixed in `orbee.core.changes.NOT_CHANGES` today)
 - [ ] Cloud Asset Inventory export of IAM policies to BigQuery, with daily snapshots and diffs
+- [ ] `orbee incident -o html`: a self-contained report with the incident timeline (5xx, latency,
+      instances over time, changes as markers), for a postmortem or a ticket; no LLM
+- [ ] The same timeline as an MCP App returned by `investigate_incident`, rendered in the agent's
+      conversation (Claude, ChatGPT and other MCP clients)
+- [ ] `orbee-web`: a local chat over Orbee's tools (ADK agent, AG-UI, CopilotKit components for the
+      timeline, the brief and the access), model on Vertex AI through ADC; a separate package that
+      depends on the published `orbee`, localhost and single user
 
 Declared bindings only: IAM conditions are shown, not evaluated; deny policies and principal
 access boundaries are out of scope until stated otherwise.
