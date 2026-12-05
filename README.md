@@ -27,11 +27,11 @@ Orbee is **read-only** and needs **no setup**: it reads the audit logs and the w
 Google already keeps in every project, and links every answer to its evidence in the Google
 Cloud console.
 
-Ask from a terminal (`orbee`) or from an AI agent: the MCP server and the Claude Code plugin give
-Claude, Gemini CLI or any MCP client the same answers, with the same evidence.
+Ask from a terminal (`orbee`) or from an AI agent: the MCP server and the Claude Code and
+Antigravity plugins give Claude, Antigravity or any MCP client the same answers, with the same evidence.
 
 > Status: alpha. `orbee brief`, `orbee incident`, `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer, BigQuery),
-> `orbee access`, `orbee coverage`, the MCP server and the Claude Code plugin work end to end; see
+> `orbee access`, `orbee coverage`, the MCP server and the Claude Code and Antigravity plugins work end to end; see
 > [the roadmap](docs/roadmap.md). A demo guide, commands and agent prompts:
 > [orbee-demo](https://github.com/tosun-si/orbee-demo).
 
@@ -270,6 +270,17 @@ when the plugin is enabled; `claude plugin configure orbee` changes them. It run
 [uv](https://docs.astral.sh/uv/) must be installed. The skill alone, for other agents that read
 [Agent Skills](https://agentskills.io), is [`skills/orbee`](skills/orbee/SKILL.md).
 
+## Antigravity plugin
+
+The same server and skill, for Antigravity CLI (`agy`) and the Antigravity IDE:
+
+```bash
+agy plugin install https://github.com/tosun-si/orbee
+```
+
+The plugin installs disabled until `ORBEE_PROJECT` and `ORBEE_PARENT` are set: in `agy`, `/plugin`,
+select `orbee` and press Space; in the IDE, Customizations > Installed.
+
 ## MCP server
 
 `orbee mcp` serves the same questions as read-only MCP tools over stdio: `list_changes`,
@@ -288,20 +299,10 @@ claude mcp add orbee -e ORBEE_PROJECT=my-platform-tools \
   -e ORBEE_PARENT=organizations/123456789012 -- uvx orbee mcp
 ```
 
-```json
-// Gemini CLI: ~/.gemini/settings.json
-{
-  "mcpServers": {
-    "orbee": {
-      "command": "uvx",
-      "args": ["orbee", "mcp"],
-      "env": {
-        "ORBEE_PROJECT": "my-platform-tools",
-        "ORBEE_PARENT": "organizations/123456789012"
-      }
-    }
-  }
-}
+```bash
+# Antigravity
+agy mcp add orbee -e ORBEE_PROJECT=my-platform-tools \
+  -e ORBEE_PARENT=organizations/123456789012 uvx orbee mcp
 ```
 
 The server uses your Application Default Credentials, and reads its settings on the first tool

@@ -1,0 +1,26 @@
+{
+  "mcpServers": {
+    "orbee": {
+      "command": "uvx",
+      "args": ["orbee@0.5.0", "mcp"],
+      "env": {
+        "ORBEE_PROJECT": "${ORBEE_PROJECT}",
+        "ORBEE_PARENT": "${ORBEE_PARENT}"
+      },
+      "variables": [
+        {
+          "name": "ORBEE_PROJECT",
+          "title": "GCP project for Orbee's API calls",
+          "description": "The project Cloud Logging, Cloud Monitoring and Cloud Asset calls are billed to (their APIs enabled).",
+          "link": "https://tosun-si.github.io/orbee/start/permissions/"
+        },
+        {
+          "name": "ORBEE_PARENT",
+          "title": "Organization or folder to cover",
+          "description": "organizations/<number>, folders/<number>, or the organization number.",
+          "link": "https://tosun-si.github.io/orbee/start/permissions/"
+        }
+      ]
+    }
+  }
+}

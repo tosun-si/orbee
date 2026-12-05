@@ -42,7 +42,7 @@ export default defineConfig({
         },
         {
           label: 'With an AI agent',
-          items: ['agents/claude-code-plugin', 'agents/mcp-server', 'agents/skill'],
+          items: ['agents/claude-code-plugin', 'agents/antigravity-plugin', 'agents/mcp-server', 'agents/skill'],
         },
         {
           label: 'Reference',

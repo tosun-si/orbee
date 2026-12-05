@@ -1,0 +1,21 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "orbee",
+  "displayName": "Orbee",
+  "version": "0.5.0",
+  "description": "Ask what changed, what failed, who has access and what happened to a service across a Google Cloud organization: the Orbee MCP server (read-only) and a skill to use it with evidence.",
+  "logo": "website/public/favicon.svg",
+  "suggestedPrompts": [
+    "Anything I should worry about this morning in our Google Cloud organization?",
+    "Why did checkout in my-project return 503 this afternoon? Was it a deploy?",
+    "Which public Cloud Run services had 5xx this week, and did a change come right before them?"
+  ],
+  "author": {
+    "name": "Mazlum Tosun",
+    "url": "https://github.com/tosun-si"
+  },
+  "homepage": "https://tosun-si.github.io/orbee/",
+  "repository": "https://github.com/tosun-si/orbee",
+  "license": "Apache-2.0",
+  "keywords": ["google-cloud", "gcp", "incident", "audit-logs", "iam", "cloud-run", "bigquery", "sre", "mcp"]
+}
