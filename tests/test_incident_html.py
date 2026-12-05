@@ -78,6 +78,15 @@ class TestIncidentPage:
         assert '<rect class="band"' in page and '<line class="mark strong"' in page
         assert '<rect class="err"' not in page
 
+    def test_given_unreadable_metrics_when_rendering_then_says_why_instead_of_nothing_to_show(self) -> None:
+        # when
+        page = _page(metrics=FakeRequestMetrics(unreachable=frozenset({PROJECT})))
+
+        # then
+        assert "Metrics could not be read:" in page
+        assert "checkout: cannot read the metrics of solis-dev" in page
+        assert "No Cloud Run service metrics" not in page
+
     def test_given_text_from_the_platform_when_rendering_then_escapes_it(self) -> None:
         # given: an actor and an error line carrying markup
         failures = [make_run_failure(30, workload="checkout", message="HTTP 503 <script>alert(1)</script>")]
