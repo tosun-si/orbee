@@ -1,6 +1,6 @@
 {
   "name": "orbee",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "displayName": "Orbee",
   "description": "Ask what changed, what failed, who has access and what happened to a service across a Google Cloud organization: the Orbee MCP server (read-only) and a skill to use it with evidence.",
   "author": {
@@ -39,7 +39,7 @@
     "orbee": {
       "command": "uvx",
       "args": [
-        "orbee@0.4.2",
+        "orbee@0.5.0",
         "mcp"
       ],
       "env": {

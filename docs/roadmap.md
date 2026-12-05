@@ -48,9 +48,16 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 - [x] Metrics around an incident start: requests, 5xx, p95 latency and instances of the failing Cloud
       Run services, before and after, and when the 5xx began per the metrics
 
+### v0.5.0: the incident as a page
+
+- [x] `orbee incident -o html`: a self-contained page with the incident timeline (requests, 5xx,
+      p95 latency and instances per step, the failures logged shaded, the leads as markers), the
+      leads with their evidence, the failures, the access and what was not checked; no script, no LLM
+- [x] One set of credentials for every client, its token fetched once (0.4.2)
+
 ## Next
 
-### v0.5: who can reach what, and where else to look
+### v0.6: who can reach what, and where else to look
 
 - [ ] Inherited bindings and nested groups expanded (Policy Analyzer, Cloud Identity): "can X
       access Y", through which group or parent
@@ -64,8 +71,6 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 - [ ] Existing sink mode: read an audit dataset or log bucket the organization already exports to
 - [ ] Change noise filter configurable (methods left out are fixed in `orbee.core.changes.NOT_CHANGES` today)
 - [ ] Cloud Asset Inventory export of IAM policies to BigQuery, with daily snapshots and diffs
-- [ ] `orbee incident -o html`: a self-contained report with the incident timeline (5xx, latency,
-      instances over time, changes as markers), for a postmortem or a ticket; no LLM
 - [ ] The same timeline as an MCP App returned by `investigate_incident`, rendered in the agent's
       conversation (Claude, ChatGPT and other MCP clients)
 - [ ] `orbee-web`: a local chat over Orbee's tools (ADK agent, AG-UI, CopilotKit components for the
