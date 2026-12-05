@@ -57,7 +57,7 @@ def _header(payload: dict[str, Any], title: str) -> str:
         if first is None
         else (
             f"First failure logged {_when(first)}, last {_when(last)} UTC · "
-            f"{sum(item['entries'] for item in payload['failures'])} entries in {payload['failure_groups_total']} "
+            f"{sum(item['entries'] for item in payload['failures']):,} entries in {payload['failure_groups_total']} "
             f"{'group' if payload['failure_groups_total'] == 1 else 'groups'} · "
             f"{len(payload['episodes'])} {'episode' if len(payload['episodes']) == 1 else 'episodes'} in the window"
         )
@@ -98,9 +98,15 @@ def _metrics_sections(payload: dict[str, Any]) -> str:
     if not services:
         if payload.get("first_failure") is None:
             return ""
-        note = "No metrics read for this workload." if metrics else "Metrics not read."
+        if metrics and metrics["errors"]:
+            # Not readable is not the same as not applicable: say why.
+            errors = "".join(f"<li>{escape(error)}</li>" for error in metrics["errors"])
+            note = f'<p class="warn">Metrics could not be read:</p><ul class="warn">{errors}</ul>'
+        else:
+            text = "No Cloud Run service metrics for this workload." if metrics else "Metrics not read."
+            note = f'<p class="muted">{escape(text)}</p>'
         chart = _events_chart(payload, markers)
-        return f'<section><h2>Timeline</h2><p class="muted">{escape(note)}</p>{chart}</section>'
+        return f"<section><h2>Timeline</h2>{note}{chart}</section>"
     sections = []
     for service in services:
         source = escape(metrics["source"])

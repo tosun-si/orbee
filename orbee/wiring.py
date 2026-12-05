@@ -65,10 +65,20 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
         # One set of credentials for every client, its token fetched once: each client finding its
         # own, and parallel calls refreshing it each, cost a token request (and a TLS handshake) apiece.
         import google.auth
+        from google.auth.exceptions import DefaultCredentialsError, RefreshError
         from google.auth.transport.requests import Request
 
-        found, _ = google.auth.default(scopes=[CLOUD_PLATFORM])
-        found.refresh(Request())
+        try:
+            found, _ = google.auth.default(scopes=[CLOUD_PLATFORM])
+            found.refresh(Request())
+        except DefaultCredentialsError as exc:
+            raise ConfigurationError(
+                "no Google credentials found: run `gcloud auth application-default login`"
+            ) from exc
+        except RefreshError as exc:
+            raise ConfigurationError(
+                "the Google credentials have expired or need a new login: run `gcloud auth application-default login`"
+            ) from exc
         return found
 
     @cache
