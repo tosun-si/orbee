@@ -52,6 +52,7 @@
     "hosts": [
       "logging.googleapis.com",
       "cloudasset.googleapis.com",
+      "monitoring.googleapis.com",
       "cloudresourcemanager.googleapis.com",
       "bigquery.googleapis.com",
       "oauth2.googleapis.com",

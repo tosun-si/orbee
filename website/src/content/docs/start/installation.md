@@ -45,4 +45,4 @@ orbee failures --since 24h                        # what failed
 orbee incident -p my-project --workload checkout  # what happened to a service
 ```
 
-To ask them from Claude Code instead, install the [plugin](../../agents/claude-code-plugin/).
+To ask them from an agent instead, install the [Claude Code plugin](../../agents/claude-code-plugin/) or the [Antigravity plugin](../../agents/antigravity-plugin/).

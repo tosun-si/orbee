@@ -3,10 +3,10 @@ name: Plugin
 on:
   push:
     branches: [main]
-    paths: ['skills/**', '.claude-plugin/**', 'pyproject.toml', '.github/scripts/check-versions.sh', '.github/workflows/plugin.yml']
+    paths: ['skills/**', '.claude-plugin/**', '.antigravity-plugin/**', 'mcp_config.json', 'pyproject.toml', '.github/scripts/check-versions.sh', '.github/workflows/plugin.yml']
   pull_request:
     branches: [main]
-    paths: ['skills/**', '.claude-plugin/**', 'pyproject.toml', '.github/scripts/check-versions.sh', '.github/workflows/plugin.yml']
+    paths: ['skills/**', '.claude-plugin/**', '.antigravity-plugin/**', 'mcp_config.json', 'pyproject.toml', '.github/scripts/check-versions.sh', '.github/workflows/plugin.yml']
   workflow_dispatch:
 
 concurrency:
