@@ -165,6 +165,7 @@ orbee incident -p solis-dev --workload checkout --since 24h   # the latest episo
 orbee incident -p solis-dev --since 7d --at 2026-11-27T22:30  # the episode at that time
 orbee incident -p solis-dev -o json                            # every episode with its top lead
 orbee incident -p solis-dev --related net-host --since 3d      # also the Shared VPC host's changes
+orbee incident -p solis-dev --workload checkout -o html > incident.html  # the timeline, as a page
 ```
 
 The failures of a project, or one workload, are split into episodes: more than 30 minutes without
