@@ -447,6 +447,14 @@ def incident_json(report: IncidentReport) -> str:
     return json.dumps(payloads.incident(report), indent=2)
 
 
+def incident_html(report: IncidentReport, version: str) -> str:
+    """A self-contained page: every metric step read, more failure groups than the agent gets."""
+    from orbee import incident_html as page
+    from orbee.core.requests import MAX_POINTS
+
+    return page.render(payloads.incident(report, max_groups=50, max_points=MAX_POINTS), version)
+
+
 def brief_table(report: Brief, console: Console, max_failures: int = 5, max_sensitive: int = 10) -> None:
     failures, changes = report.failures, report.changes
     console.print(f"[bold]Sources[/]   {escape(failures.source)}")

@@ -7,6 +7,7 @@ description: orbee incident — failures split into episodes, the changes before
 orbee incident -p my-project --workload checkout --since 7d
 orbee incident -p my-project --workload checkout --since 7d --at 2026-11-27T22:30
 orbee incident -p my-project --since 3d --related net-host-project
+orbee incident -p my-project --workload checkout -o html > incident.html   # the timeline, as a page
 ```
 
 One call answers "what happened to checkout?": what failed, what changed just before, who can
@@ -65,6 +66,18 @@ Metrics  checkout (Cloud Monitoring (...), 1 min steps, 2026-11-27 21:30:00 → 
 Metrics are context, like access: a service whose metrics cannot be read is reported under
 `not_checked`, and the rest of the answer stands. They need `monitoring.timeSeries.list`, part of
 the [Orbee Reader role](../../start/permissions/).
+
+## As a page
+
+`-o html` writes one self-contained page: no script, nothing loaded, ready to attach to a
+postmortem or a ticket. For each Cloud Run service with metrics, a timeline draws the requests and
+5xx per step, the p95 latency and the instances, with the failures logged shaded and every strong,
+possible and excluded lead as a marker at its time. Below: the leads with their evidence links, the
+failure groups, who can reach the workload, the other episodes and what was not checked. Without
+metrics, the timeline shows the failures and the leads only.
+
+The page carries the same answer as the JSON: its sources, windows and collection time, and a
+**partial** badge with the reasons when the answer is.
 
 ## When the start is uncertain
 

@@ -33,6 +33,12 @@ class Output(StrEnum):
     JSON = "json"
 
 
+class IncidentOutput(StrEnum):
+    TABLE = "table"
+    JSON = "json"
+    HTML = "html"
+
+
 def services(audit_source: AuditSource | None = None) -> Services:  # monkeypatched in tests
     return gcp_services(load_settings(), audit_source)
 
@@ -251,7 +257,10 @@ def incident(
         list[str] | None,
         typer.Option(help="Also read the changes of this project (repeatable): a Shared VPC host, shared secrets."),
     ] = None,
-    output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
+    output: Annotated[
+        IncidentOutput,
+        typer.Option("--output", "-o", help="html: a self-contained page with the timeline (-o html > incident.html)."),
+    ] = IncidentOutput.TABLE,
 ) -> None:
     """What failed, what changed just before, and which changes are leads, on one timeline.
 
@@ -267,8 +276,10 @@ def incident(
     except OrbeeError as exc:
         _fail(exc)
 
-    if output is Output.JSON:
+    if output is IncidentOutput.JSON:
         typer.echo(render.incident_json(report))
+    elif output is IncidentOutput.HTML:
+        typer.echo(render.incident_html(report, version("orbee")))
     else:
         render.incident_table(report, Console())
     if not report.complete:
