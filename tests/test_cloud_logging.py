@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from google.api_core.exceptions import InternalServerError, NotFound, PermissionDenied
+from google.api_core.exceptions import InternalServerError, NotFound, PermissionDenied, ResourceExhausted
 from google.cloud.audit.audit_log_pb2 import AuditLog, AuthenticationInfo, RequestMetadata
 from google.protobuf.any_pb2 import Any as AnyProto
 from google.protobuf.struct_pb2 import Struct
@@ -64,6 +64,20 @@ class _Client:
             entry for entry in self._entries if f"projects/{entry.resource.labels['project_id']}" in resource_names
         ]
         return iter(sorted(matching, key=lambda entry: entry.timestamp, reverse=True)[:max_results])
+
+
+class _QuotaClient(_Client):
+    """Refuses the first `refusals` reads with the Logging quota error."""
+
+    def __init__(self, entries: list[Any], refusals: int) -> None:
+        super().__init__(entries)
+        self._refusals = refusals
+
+    def list_entries(self, **kwargs: Any):
+        if self._refusals:
+            self._refusals -= 1
+            raise ResourceExhausted("Quota exceeded for quota metric 'Read requests'")
+        return super().list_entries(**kwargs)
 
 
 def _iam(denied: frozenset[str] = frozenset()):
@@ -358,9 +372,35 @@ class TestCloudLoggingFailureSource:
         read = source.read_failures(["a", "b", "c"], NOW - timedelta(hours=1), NOW, limit=10)
 
         # then
-        assert client.calls == [["a", "b"], ["c"]]
+        assert sorted(client.calls) == [["a", "b"], ["c"]]
         assert sorted(failure.project_id for failure in read.failures) == ["a", "b", "c"]
         assert read.truncated_projects == ()
+
+    def test_given_the_logging_quota_is_exhausted_when_reading_then_waits_and_reads_again(self) -> None:
+        # given: the first two reads are refused by the quota
+        client = _QuotaClient(_requests("a", 1), refusals=2)
+        waits: list[float] = []
+        source = CloudLoggingFailureSource(client, _iam(), sleep=waits.append)
+
+        # when
+        read = source.read_failures(["a"], NOW - timedelta(hours=1), NOW, limit=10)
+
+        # then
+        assert [failure.project_id for failure in read.failures] == ["a"]
+        assert read.unreachable == () and waits == [1, 2]
+
+    def test_given_the_logging_quota_stays_exhausted_when_reading_then_reports_the_projects_unreachable(self) -> None:
+        # given
+        client = _QuotaClient(_requests("a", 1), refusals=100)
+        source = CloudLoggingFailureSource(client, _iam(), retries=2, sleep=lambda _: None)
+
+        # when
+        read = source.read_failures(["a"], NOW - timedelta(hours=1), NOW, limit=10)
+
+        # then
+        assert [(item.project_id, item.reason.split(":")[0]) for item in read.unreachable] == [
+            ("a", "Cloud Logging read quota exhausted")
+        ]
 
     def test_given_noisy_project_when_reading_then_cuts_it_and_reads_the_others_again(self) -> None:
         # given: "noisy" alone fills the limit; "quiet" has one older entry

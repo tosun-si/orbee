@@ -13,6 +13,7 @@ Cloud Logging bills no read: the bound is the number of entries read (`limit`).
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -20,7 +21,7 @@ from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound
+from google.api_core.exceptions import Forbidden, GoogleAPICallError, NotFound, ResourceExhausted
 from google.cloud import logging
 
 from orbee.adapters._audit_log import audit_fields
@@ -108,26 +109,35 @@ def _quote(value: str) -> str:
 
 
 class CloudLoggingFailureSource:
-    """Reads the projects in batches: one Cloud Logging call covers up to `batch_size` projects.
+    """Reads the projects in batches: one Cloud Logging call covers up to `batch_size` projects, and
+    `batch_workers` batches are read at once.
 
     Access is checked first with testIamPermissions, which is fast and spends no Logging quota.
     When a batch read hits the limit, the noisiest project keeps its entries and is reported as
     truncated, and the batch is read again without it: one noisy service cannot hide the others.
+    A read refused by the Logging quota is retried with a growing wait before its projects are
+    reported unreachable.
     """
 
     def __init__(
         self,
         client: logging.Client,
         iam: IamTester,
-        batch_size: int = 50,
+        batch_size: int = 20,
         max_rounds: int = 5,
         workers: int = 8,
+        batch_workers: int = 4,
+        retries: int = 5,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._client = client
         self._iam = iam
         self._batch_size = batch_size
         self._max_rounds = max_rounds
         self._workers = workers
+        self._batch_workers = batch_workers
+        self._retries = retries
+        self._sleep = sleep
 
     @property
     def description(self) -> str:
@@ -153,17 +163,23 @@ class CloudLoggingFailureSource:
         unreachable = self.unreadable(projects)
         readable = [project for project in projects if project not in unreachable]
         query = build_failures_filter(since, until, workload, service)
+        batches = [readable[start : start + self._batch_size] for start in range(0, len(readable), self._batch_size)]
+
+        def read(batch: list[str]) -> tuple[list[Failure], list[str]] | SourceUnavailableError:
+            try:
+                return self._read_batch(batch, query, limit)
+            except SourceUnavailableError as exc:
+                return exc
+
         failures: list[Failure] = []
         truncated: list[str] = []
-        for start in range(0, len(readable), self._batch_size):
-            batch = readable[start : start + self._batch_size]
-            try:
-                batch_failures, batch_truncated = self._read_batch(batch, query, limit)
-            except SourceUnavailableError as exc:
-                unreachable.update(dict.fromkeys(batch, str(exc)))
-                continue
-            failures += batch_failures
-            truncated += batch_truncated
+        with ThreadPoolExecutor(max_workers=self._batch_workers) as pool:
+            for batch, result in zip(batches, pool.map(read, batches), strict=True):
+                if isinstance(result, SourceUnavailableError):
+                    unreachable.update(dict.fromkeys(batch, str(result)))
+                    continue
+                failures += result[0]
+                truncated += result[1]
         return FailureRead(
             failures=tuple(failures),
             unreachable=tuple(UnreachableProject(project, reason) for project, reason in sorted(unreachable.items())),
@@ -205,6 +221,16 @@ class CloudLoggingFailureSource:
         return None
 
     def _read(self, projects: Sequence[str], query: str, limit: int, order: str = logging.DESCENDING) -> list[Any]:
+        for attempt in range(self._retries + 1):
+            try:
+                return self._read_once(projects, query, limit, order)
+            except ResourceExhausted as exc:
+                if attempt == self._retries:
+                    raise SourceUnavailableError(f"Cloud Logging read quota exhausted: {reason(exc)}") from exc
+                self._sleep(2**attempt)
+        raise AssertionError("unreachable")
+
+    def _read_once(self, projects: Sequence[str], query: str, limit: int, order: str) -> list[Any]:
         names = ", ".join(projects)
         try:
             # Entries are fetched page by page while iterating: errors surface inside list().
@@ -217,6 +243,8 @@ class CloudLoggingFailureSource:
                     page_size=min(limit, _MAX_PAGE_SIZE),
                 )
             )
+        except ResourceExhausted:
+            raise  # retried by _read
         except Forbidden as exc:
             raise SourceUnavailableError(f"no access to the logs of {names}: you need roles/logging.viewer") from exc
         except NotFound as exc:
