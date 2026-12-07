@@ -54,6 +54,8 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
       p95 latency and instances per step, the failures logged shaded, the leads as markers), the
       leads with their evidence, the failures, the access and what was not checked; no script, no LLM
 - [x] One set of credentials for every client, its token fetched once (0.4.2)
+- [x] Antigravity plugin (MCP server and the `orbee` skill); the skill renders an incident as its
+      page when asked (0.5.1)
 
 ## Next
 

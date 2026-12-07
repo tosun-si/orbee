@@ -1,6 +1,6 @@
 [project]
 name = "orbee"
-version = "0.5.0"
+version = "0.5.1"
 description = "Understand your Google Cloud platform, across projects: what changed, what broke, who has access. Read-only."
 readme = "README.md"
 license = "Apache-2.0"
