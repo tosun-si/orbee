@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "orbee",
   "displayName": "Orbee",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Ask what changed, what failed, who has access and what happened to a service across a Google Cloud organization: the Orbee MCP server (read-only) and a skill to use it with evidence.",
   "logo": "website/public/favicon.svg",
   "suggestedPrompts": [

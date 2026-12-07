@@ -57,18 +57,25 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 - [x] Antigravity plugin (MCP server and the `orbee` skill); the skill renders an incident as its
       page when asked (0.5.1)
 
+### v0.6.0: requests refused by a perimeter
+
+- [x] VPC Service Controls denials as failures (`vpc_sc`, `denied`) in `orbee failures`,
+      `orbee incident` and `orbee brief`: the perimeter, the reason, the call, the resource, the
+      caller and the principal, from the Policy Denied audit log; dry run left out
+- [x] Perimeter and access level changes (Access Context Manager) as possible leads and sensitive
+      changes
+- [x] `--service` narrows the failures at the source: a busy product no longer hides another
+
 ## Next
 
-### v0.6: who can reach what, and where else to look
+### v0.7: who can reach what, and where else to look
 
 - [ ] Inherited bindings and nested groups expanded (Policy Analyzer, Cloud Identity): "can X
       access Y", through which group or parent
 - [ ] Related projects of an incident found without being named (Shared VPC host from Compute)
-- [ ] VPC Service Controls denials as failures, in `orbee failures` and `orbee incident`: the
-      perimeter and the rule that refused the call
 - [ ] The perimeters a project belongs to, their ingress and egress rules (Access Context Manager)
 
-### v0.7: what runs for nothing, what costs more since a change
+### v0.8: what runs for nothing, what costs more since a change
 
 - [ ] Idle and oversized resources across the organization from the Recommender API (VMs, disks,
       IP addresses, machine types, Cloud SQL, unattended projects), with Google's estimated

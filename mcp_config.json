@@ -2,7 +2,7 @@
   "mcpServers": {
     "orbee": {
       "command": "uvx",
-      "args": ["orbee@0.5.1", "mcp"],
+      "args": ["orbee@0.6.0", "mcp"],
       "env": {
         "ORBEE_PROJECT": "${ORBEE_PROJECT}",
         "ORBEE_PARENT": "${ORBEE_PARENT}"
