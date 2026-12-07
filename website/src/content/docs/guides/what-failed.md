@@ -42,9 +42,11 @@ or an access level (Access Context Manager, logged in the organization) is a pos
 
 ## Reading many projects
 
-Access is checked first (`testIamPermissions`), then projects are read in batches. When one noisy
-service fills `--limit`, its project keeps its most recent entries and is reported as truncated,
-and the others are read again without it: one noisy service cannot hide the others.
+Access is checked first (`testIamPermissions`), then projects are read in batches of 20, four
+batches at a time. When one noisy service fills `--limit`, its project keeps its most recent
+entries and is reported as truncated, and the others are read again without it: one noisy service
+cannot hide the others. A read refused by the Cloud Logging quota is retried with a growing wait
+before its projects are reported unreachable.
 
 A project Orbee cannot read is listed as unreachable, its failures unknown, and the command exits
 with `3`. When no project can be read, it fails with `1`.

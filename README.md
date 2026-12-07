@@ -134,10 +134,11 @@ keeps the `ERROR` entries of:
   call and principal, from the Policy Denied audit log (always on). Dry-run violations, which
   refuse nothing, are left out.
 
-Access is checked first (testIamPermissions), then projects are read in batches of 50 per Cloud
-Logging call: an 84-project organization answers in about 30 seconds over 7 days. When one
-noisy service fills `--limit`, its project keeps the most recent entries and is reported as
-truncated, and the others are read again without it.
+Access is checked first (testIamPermissions), then projects are read in batches of 20 per Cloud
+Logging call, 4 batches at a time: an 84-project organization is read in about 20 seconds over 7
+days. When one noisy service fills `--limit`, its project keeps the most recent entries and is
+reported as truncated, and the others are read again without it. A read refused by the Logging
+quota is retried with a growing wait before its projects are reported unreachable.
 
 A project Orbee cannot read is listed as unreachable, its failures unknown, and the command
 exits with code `3`; when no project can be read, it fails with code `1`.
