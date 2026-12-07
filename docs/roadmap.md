@@ -64,9 +64,32 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 - [ ] Inherited bindings and nested groups expanded (Policy Analyzer, Cloud Identity): "can X
       access Y", through which group or parent
 - [ ] Related projects of an incident found without being named (Shared VPC host from Compute)
+- [ ] VPC Service Controls denials as failures, in `orbee failures` and `orbee incident`: the
+      perimeter and the rule that refused the call
+- [ ] The perimeters a project belongs to, their ingress and egress rules (Access Context Manager)
+
+### v0.7: what runs for nothing, what costs more since a change
+
+- [ ] Idle and oversized resources across the organization from the Recommender API (VMs, disks,
+      IP addresses, machine types, Cloud SQL, unattended projects), with Google's estimated
+      saving; recommendations to check, never applied
+- [ ] The most expensive BigQuery projects, principals and queries from
+      `INFORMATION_SCHEMA.JOBS_BY_ORGANIZATION` (bytes billed, slots), no setup
+- [ ] A cost rise per project and service tied to the changes before it, from the Cloud Billing
+      export to BigQuery when the organization has one
+- [ ] Carbon footprint per project from the Carbon Footprint export, when present
 
 ### Backlog
 
+- [ ] Failures of more services: GKE (crash loops, OOM kills, nodes), Cloud SQL (errors,
+      failovers, storage full), Pub/Sub (push errors, dead letters), load balancer 5xx, Cloud
+      Scheduler, Workflows and Cloud Build runs
+- [ ] The network of a service: VPC, subnet, Shared VPC host, peering, NAT, Private Service
+      Connect, the firewall rules that apply, and the network changes as incident leads
+- [ ] Public exposure: buckets and Cloud Run services open to `allUsers`, external IPs, Cloud
+      SQL with a public IP
+- [ ] Deadlines: certificates expiring, secrets never rotated, old service account keys, runtimes
+      and GKE versions at end of life, quotas close to their limit
 - [ ] Dataflow job failures
 - [ ] Brief delivered to a Slack webhook (scheduled Cloud Run job)
 - [ ] Projects mode without parent: projects listed in a config file, coverage on that list
@@ -84,8 +107,7 @@ access boundaries are out of scope until stated otherwise.
 
 ## Later, driven by real requests
 
-Cost changes explained by platform changes, quotas, Terraform drift, Security Command Center
-findings.
+Terraform drift, Security Command Center findings, org policy exceptions.
 
 ## Out of scope
 
