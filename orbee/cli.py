@@ -133,7 +133,7 @@ def failures(
     output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
 ) -> None:
     """What failed: Cloud Run 5xx, container and application errors, job executions, Airflow (Composer)
-    errors, BigQuery jobs.
+    errors, BigQuery jobs, requests refused by a VPC Service Controls perimeter.
 
     Exits with 3 when a project could not be read: its failures are unknown, not absent.
     """

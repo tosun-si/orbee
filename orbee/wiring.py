@@ -22,7 +22,7 @@ from orbee.core.failures import FailureFilter, FailuresReport
 from orbee.core.incident import IncidentReport
 from orbee.core.permissions import DoctorReport
 from orbee.core.scope import parse_parent
-from orbee.settings import Settings
+from orbee.settings import SETUP_URL, Settings
 
 CLOUD_PLATFORM = "https://www.googleapis.com/auth/cloud-platform"
 
@@ -191,7 +191,8 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
     def required_parent() -> str:
         if parent is None:
             raise ConfigurationError(
-                "ORBEE_PARENT is not set: the organization or folder to cover (see .envrc.example)"
+                "ORBEE_PARENT is not set: the organization or folder to cover, e.g. "
+                f"ORBEE_PARENT=organizations/123456789012. Setup: {SETUP_URL}"
             )
         return parent
 

@@ -6,6 +6,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from orbee.core.changes import AuditSource
 from orbee.core.errors import ConfigurationError
 
+SETUP_URL = "https://tosun-si.github.io/orbee/start/installation/"
+
+_HINTS = {
+    "ORBEE_PROJECT": "the project Orbee's API calls are billed to, e.g. ORBEE_PROJECT=my-platform-tools",
+}
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ORBEE_")
@@ -42,5 +48,6 @@ def load_settings() -> Settings:
     try:
         return Settings()  # values come from the environment
     except ValidationError as exc:
-        names = ", ".join(f"ORBEE_{str(error['loc'][0]).upper()}" for error in exc.errors())
-        raise ConfigurationError(f"missing or invalid settings: {names} (see .envrc.example)") from exc
+        names = [f"ORBEE_{str(error['loc'][0]).upper()}" for error in exc.errors()]
+        details = "; ".join(f"{name}: {_HINTS[name]}" if name in _HINTS else name for name in names)
+        raise ConfigurationError(f"missing or invalid settings: {details}. Setup: {SETUP_URL}") from exc
