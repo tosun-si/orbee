@@ -53,12 +53,19 @@ class FailureSource(Protocol):
         ...
 
     def read_failures(
-        self, projects: Sequence[str], since: datetime, until: datetime, limit: int, workload: str | None = None
+        self,
+        projects: Sequence[str],
+        since: datetime,
+        until: datetime,
+        limit: int,
+        workload: str | None = None,
+        service: str | None = None,
     ) -> FailureRead:
         """Error entries of `projects` in [since, until), at most `limit` per project that is cut.
 
         `workload` keeps, at the source and before the limit, the entries of the services, jobs,
-        environments or principals whose name contains it.
+        environments or principals whose name contains it; `service`, those of one product
+        (`cloud_run`, `bigquery`, `composer`, `vpc_sc`).
 
         A project that cannot be read is in `unreachable`, with the reason, never left out
         silently. Raises SourceUnavailableError when the source itself cannot be reached.

@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from orbee.core.errors import InvalidFailureError
-from orbee.core.failures import FailureKind, TaskRef, cloud_run_kind, group_failures
+from orbee.core.failures import VPC_SC, Failure, FailureFilter, FailureKind, TaskRef, cloud_run_kind, group_failures
 from tests.conftest import NOW, make_failure, make_run_failure
 
 
@@ -161,3 +161,42 @@ class TestGroupCloudRunFailures:
 
         # when / then
         assert len(group_failures(failures)) == 2
+
+
+def _denial(minutes_ago: int, perimeter: str = "data_perimeter", resource: str = "projects/1") -> Failure:
+    return replace(
+        make_run_failure(minutes_ago),
+        service=VPC_SC,
+        workload="etl@solis-dev.iam.gserviceaccount.com",
+        source_log="cloudaudit.googleapis.com/policy",
+        kind=FailureKind.DENIED,
+        message=f"NO_MATCHING_ACCESS_LEVEL: bigquery.googleapis.com InsertJob\non {resource}",
+        http_status=None,
+        perimeter=perimeter,
+    )
+
+
+class TestGroupVpcScDenials:
+    def test_given_denials_of_one_call_on_several_resources_when_grouping_then_collapses_them(self) -> None:
+        # given: the same refused call, on two resources
+        failures = [_denial(5, resource="projects/1"), _denial(3, resource="projects/2")]
+
+        # when
+        groups = group_failures(failures)
+
+        # then
+        assert [(group.latest.subject, group.count) for group in groups] == [("perimeter data_perimeter", 2)]
+
+    def test_given_the_same_call_refused_by_two_perimeters_when_grouping_then_keeps_them_apart(self) -> None:
+        # given
+        failures = [_denial(5, perimeter="data_perimeter"), _denial(3, perimeter="ml_perimeter")]
+
+        # when / then
+        assert len(group_failures(failures)) == 2
+
+    def test_given_the_vpc_sc_service_when_filtering_then_keeps_only_the_denials(self) -> None:
+        # given
+        match = FailureFilter(service=VPC_SC)
+
+        # when / then
+        assert match.matches(_denial(5)) and not match.matches(make_run_failure(5))

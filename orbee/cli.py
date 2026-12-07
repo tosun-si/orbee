@@ -121,9 +121,11 @@ def failures(
     ] = None,
     since: Annotated[str, typer.Option(help="Look-back window: 30m, 24h, 7d.")] = "24h",
     limit: Annotated[int, typer.Option(min=1, max=10000, help="Maximum error entries read per project.")] = 500,
-    service: Annotated[str | None, typer.Option(help="Only this product: cloud_run, bigquery or composer.")] = None,
+    service: Annotated[
+        str | None, typer.Option(help="Only this product: cloud_run, bigquery, composer or vpc_sc.")
+    ] = None,
     kind: Annotated[
-        FailureKind | None, typer.Option(help="Only this kind, e.g. request (5xx), container, job.")
+        FailureKind | None, typer.Option(help="Only this kind, e.g. request (5xx), container, job, denied.")
     ] = None,
     workload: Annotated[
         str | None, typer.Option(help="Only workloads (service, job, environment, principal) containing this text.")

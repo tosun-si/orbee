@@ -173,8 +173,8 @@ def _read_failures(
     """The report and the matching entries themselves, for the operations that need their exact times."""
     collected_at = clock()
     scope = Scope(since=since, until=collected_at, projects=projects)
-    # The workload filter goes to the source: applied after the limit, a busy project hides it.
-    read = source.read_failures(sorted(scope.projects), scope.since, scope.until, limit, match.workload)
+    # The workload and product filters go to the source: applied after the limit, a busy project hides them.
+    read = source.read_failures(sorted(scope.projects), scope.since, scope.until, limit, match.workload, match.service)
     if len(read.unreachable) == len(scope.projects):
         raise SourceUnavailableError("; ".join(f"{item.project_id}: {item.reason}" for item in read.unreachable))
     entries = tuple(failure for failure in read.failures if match.matches(failure))
@@ -502,7 +502,9 @@ def _read_back_to_start(
             break
         oldest = min(failure.timestamp for failure in entries)
         # Up to the oldest entry included: entries of the same instant may have been cut; ids dedupe them.
-        read = source.read_failures([project], since, oldest + timedelta(microseconds=1), limit, match.workload)
+        read = source.read_failures(
+            [project], since, oldest + timedelta(microseconds=1), limit, match.workload, match.service
+        )
         if read.unreachable:
             break
         known = {failure.log_entry_id for failure in entries}

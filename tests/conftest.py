@@ -103,7 +103,13 @@ class FakeFailureSource:
         return {project: f"no access to the logs of {project}" for project in projects if project in self._unreachable}
 
     def read_failures(
-        self, projects: Sequence[str], since: datetime, until: datetime, limit: int, workload: str | None = None
+        self,
+        projects: Sequence[str],
+        since: datetime,
+        until: datetime,
+        limit: int,
+        workload: str | None = None,
+        service: str | None = None,
     ) -> FailureRead:
         self.calls.append(list(projects))
         unreachable = self.unreadable(projects)
@@ -119,6 +125,7 @@ class FakeFailureSource:
                     if f.project_id == project
                     and since <= f.timestamp < until
                     and (workload is None or workload.lower() in f.workload.lower())
+                    and (service is None or f.service == service)
                 ),
                 key=lambda failure: failure.timestamp,
                 reverse=True,

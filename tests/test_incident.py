@@ -131,6 +131,23 @@ class TestLeadsOutsideTheProject:
         ]
         assert "outside the project" in leads[0].reason
 
+    def test_given_a_perimeter_change_in_the_organization_when_ranking_then_it_is_a_possible_lead(self) -> None:
+        # given: a VPC Service Controls perimeter updated at the organization, before the denials
+        perimeter = replace(
+            _change(
+                40,
+                "accessPolicies/123/servicePerimeters/data_perimeter",
+                "google.identity.accesscontextmanager.v1.AccessContextManager.UpdateServicePerimeter",
+            ),
+            container="organizations/123456789012",
+        )
+
+        # when
+        leads = rank_leads([perimeter], [_group(30)], project=PROJECT)
+
+        # then
+        assert [(lead.strength, lead.kind) for lead in leads] == [(LeadStrength.POSSIBLE, LeadKind.CROSS_CUTTING)]
+
 
 class TestInvestigateIncident:
     def test_given_two_episodes_when_investigating_then_ranks_the_changes_before_each_start(self) -> None:

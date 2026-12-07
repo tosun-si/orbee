@@ -8,7 +8,7 @@ compatibility: Needs the Orbee MCP server (`uvx orbee mcp`, PyPI package orbee) 
 # Using Orbee
 
 Orbee reads a Google Cloud organization at the source: Admin Activity audit logs (changes), workload
-logs (Cloud Run, BigQuery, Composer failures), IAM policies (access). It is read-only. Every answer
+logs (Cloud Run, BigQuery, Composer failures, VPC Service Controls denials), IAM policies (access). It is read-only. Every answer
 carries its source, window and blind spots: your job is to keep them in what you tell the user.
 
 ## Pick the tool by the question
@@ -18,6 +18,7 @@ carries its source, window and blind spots: your job is to keep them in what you
 | "Anything I should know this morning?", "what happened overnight?" | `morning_brief` (`team` for one team) |
 | "What happened to <service>?", "why did <service> fail?" | `investigate_incident` (project + workload), one call |
 | "What failed this week?", "any errors?" | `list_failures`, then `investigate_incident` per failing workload |
+| "Why was this call refused?", "blocked by VPC SC?", "PERMISSION_DENIED by organization's policy" | `list_failures` with `service: vpc_sc` (and `workload`: the principal), then `list_changes` with `method: accesscontextmanager` |
 | "What changed?", "who changed <thing>?", "who granted <role>?" | `list_changes` with `method`, `resource` or `actor` |
 | "Who has access to <thing>?", "anything public or external?" | `list_access` (`risky_only` for risks) |
 | "Can I trust this?", "is this everything?" | `coverage` |
@@ -29,8 +30,8 @@ known: it splits the failures into episodes and ranks the changes around each st
 
 ## Narrow before you widen
 
-- Filter at the source: `service`, `kind` (`request` for 5xx, `job` for BigQuery), `workload` on
-  `list_failures`; `method`, `resource`, `actor` on `list_changes`; `member`, `role`, `resource` on
+- Filter at the source: `service`, `kind` (`request` for 5xx, `job` for BigQuery, `denied` for
+  VPC SC), `workload` on `list_failures`; `method`, `resource`, `actor` on `list_changes`; `member`, `role`, `resource` on
   `list_access`. Raising `limit` or `max_groups` is the last resort.
 - Read `summary` first (`list_failures`, `list_changes`): it counts everything, then zoom in.
 - For "what changed before this failure", call `list_changes` with `until` = the failure's

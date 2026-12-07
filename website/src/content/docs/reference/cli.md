@@ -35,8 +35,8 @@ What failed, what changed just before, and which changes are leads, on one timel
 |---|---|---|
 | `-p`, `--project` | every project under `ORBEE_PARENT` | project ID (repeatable) |
 | `--since` | `24h` | look-back window |
-| `--service` | all | `cloud_run`, `bigquery` or `composer` |
-| `--kind` | all | `request` (5xx), `container`, `application`, `job_execution`, `job`, `task`, `dag_import`, `component` |
+| `--service` | all | `cloud_run`, `bigquery`, `composer` or `vpc_sc` |
+| `--kind` | all | `request` (5xx), `container`, `application`, `job_execution`, `job`, `denied`, `task`, `dag_import`, `component` |
 | `--workload` | all | workloads (service, job, environment, principal) containing this text |
 | `--limit` | `500` | maximum error entries read per project |
 
