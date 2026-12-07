@@ -22,6 +22,7 @@ carries its source, window and blind spots: your job is to keep them in what you
 | "Who has access to <thing>?", "anything public or external?" | `list_access` (`risky_only` for risks) |
 | "Can I trust this?", "is this everything?" | `coverage` |
 | A tool says a source is unreachable or a permission is missing | `doctor`, and relay its grant commands |
+| "Show it as a page / timeline / chart", "something to attach to the postmortem" | the `orbee` CLI: `orbee incident ... -o html` (see below) |
 
 Prefer `investigate_incident` to `list_failures` + `list_changes` whenever a failing workload is
 known: it splits the failures into episodes and ranks the changes around each start in one call.
@@ -56,6 +57,26 @@ known: it splits the failures into episodes and ranks the changes around each st
 - `access`: who can reach the failing workload; `allUsers` means customers saw the errors.
 - `metrics`: compare `before` and `after` (traffic, 5xx, p95, instances). An `errors_start` earlier
   than `first_failure` is the better start: read the changes before it (`at`, `lookback`).
+
+## Show an incident as a page
+
+No MCP tool returns the page: when the user wants an incident as a timeline, a chart or a file,
+and you can run shell commands, render it with the CLI, which uses the same settings and
+credentials as the server:
+
+```bash
+orbee incident -p <project> --workload <svc> --since 7d --at <episode start, ISO 8601 UTC> -o html > <svc>-incident.html
+open <svc>-incident.html   # xdg-open on Linux
+```
+
+- One command, read-only; `--at` takes the episode's time with seconds. Pick `project`, `workload`
+  and `at` from an `investigate_incident` answer when you have one, else from the user's question.
+- The page is self-contained (no script, nothing loaded): requests and 5xx per step, p95 latency
+  and instances, the failures shaded, every strong, possible and excluded lead as a marker, then
+  the leads with their evidence, the failures, the access and what was not checked.
+- Then summarize it in a few lines, with the contract below. If `orbee` is not on the `PATH`,
+  `uvx orbee incident ...` runs it; without a shell, say the page needs the CLI and answer from
+  `investigate_incident`.
 
 ## The answer contract, in every reply
 
