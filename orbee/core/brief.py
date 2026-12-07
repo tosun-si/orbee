@@ -27,9 +27,11 @@ SENSITIVE_MARKERS = (
     "orgpolicy",
     "firewalls.",
     "deleteproject",
+    "accesscontextmanager",
 )
 """Method fragments of sensitive changes: IAM policies, service account keys, custom roles,
-organization policies, firewall rules, project deletion."""
+organization policies, firewall rules, project deletion, VPC Service Controls perimeters and access
+levels."""
 
 UNASSIGNED = "unassigned"
 ORGANIZATION = "organization"

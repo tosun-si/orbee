@@ -153,6 +153,7 @@ def _group_json(group: FailureGroup, *, detail: bool = True, counted: ServerErro
         "subject": failure.subject,
         "http_status": failure.http_status,
         "execution": failure.execution,
+        "perimeter": failure.perimeter,
         "dag_id": task.dag_id if task else None,
         "task_id": task.task_id if task else None,
         "run": task.run if task else None,
@@ -480,7 +481,8 @@ def brief(report: Brief, *, max_failures: int = 10, max_sensitive: int = 50) -> 
             [item.project_id for item in failures.server_errors.unreachable] if failures.server_errors else None
         ),
         "sensitive_rule": "sensitive: IAM policies, service account keys, custom roles, organization policies, "
-        "firewall rules, project deletion; grouped per actor, method and resource, people first",
+        "firewall rules, project deletion, VPC Service Controls perimeters; grouped per actor, method and "
+        "resource, people first",
         "quiet_teams": [section.name for section in report.teams if section.quiet],
         "teams": [_team_brief(section, max_failures, max_sensitive, failures.server_errors) for section in sections],
     }

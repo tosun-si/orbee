@@ -52,9 +52,10 @@ CROSS_CUTTING_MARKERS = (
     "sqladmin",
     "serviceusage",
     "vpcaccess",
+    "accesscontextmanager",
 )
 """Method fragments of changes that can break a workload without touching it: access, secrets,
-network, database, APIs. Matched on the lowercased method name."""
+network, database, APIs, VPC Service Controls perimeters and access levels. Matched on the lowercased method name."""
 
 
 class LeadKind(StrEnum):

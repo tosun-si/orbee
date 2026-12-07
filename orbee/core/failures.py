@@ -1,4 +1,5 @@
-"""Workload failures, read from the workloads' own logs at the source: Cloud Run, Cloud Composer, BigQuery."""
+"""Workload failures, read from the logs at the source: Cloud Run, Cloud Composer, BigQuery, and the
+requests VPC Service Controls refused."""
 
 from __future__ import annotations
 
@@ -18,6 +19,8 @@ if TYPE_CHECKING:
 COMPOSER = "composer"
 CLOUD_RUN = "cloud_run"
 BIGQUERY = "bigquery"
+VPC_SC = "vpc_sc"
+SERVICES = (CLOUD_RUN, BIGQUERY, COMPOSER, VPC_SC)
 
 _DAG_PROCESSOR_LOG = "airflow-dag-processor-manager"
 _DAG_IMPORT_MARKERS = ("Broken DAG", "Failed to import")
@@ -42,6 +45,8 @@ class FailureKind(StrEnum):
     """Cloud Run: an error during a job execution."""
     JOB = "job"
     """BigQuery: a job failed while running, or was refused when submitted."""
+    DENIED = "denied"
+    """VPC Service Controls: a service perimeter refused a request (enforced, not dry run)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,10 +63,12 @@ class TaskRef:
 class Failure:
     """One error entry written by a workload.
 
-    `service` is the product (`composer`, `cloud_run`, `bigquery`), `workload` the environment,
-    service or job name (for BigQuery, the principal that ran the job), `source_log` the log it
-    was written to (`airflow-worker`, `run.googleapis.com/requests`...). `task` is set for Airflow
-    task entries, `execution` for Cloud Run job entries, `http_status` for Cloud Run request entries.
+    `service` is the product (`composer`, `cloud_run`, `bigquery`, `vpc_sc`), `workload` the
+    environment, service or job name (for BigQuery and VPC Service Controls, the principal that
+    made the call), `source_log` the log it was written to (`airflow-worker`,
+    `run.googleapis.com/requests`...). `task` is set for Airflow task entries, `execution` for
+    Cloud Run job entries, `http_status` for Cloud Run request entries, `perimeter` for the
+    requests a service perimeter refused.
     """
 
     timestamp: datetime
@@ -76,6 +83,7 @@ class Failure:
     task: TaskRef | None = None
     execution: str | None = None
     http_status: int | None = None
+    perimeter: str | None = None
 
     def __post_init__(self) -> None:
         if self.timestamp.tzinfo is None:
@@ -91,9 +99,12 @@ class Failure:
 
     @property
     def subject(self) -> str:
-        """What failed, in a few words: `dag.task`, a job execution, `HTTP 503`, a BigQuery job, or the log."""
+        """What failed, in a few words: `dag.task`, a job execution, `HTTP 503`, a BigQuery job, the
+        perimeter that refused a request, or the log."""
         if self.kind is FailureKind.JOB:
             return "BigQuery job"
+        if self.kind is FailureKind.DENIED:
+            return f"perimeter {self.perimeter or 'unknown'}"
         if self.task is not None:
             return f"{self.task.dag_id}.{self.task.task_id}"
         if self.execution is not None:
@@ -160,10 +171,8 @@ class FailureFilter:
     workload: str | None = None
 
     def __post_init__(self) -> None:
-        if self.service is not None and self.service not in (COMPOSER, CLOUD_RUN, BIGQUERY):
-            raise InvalidFailureError(
-                f"unknown service {self.service!r}: expected {COMPOSER}, {CLOUD_RUN} or {BIGQUERY}"
-            )
+        if self.service is not None and self.service not in SERVICES:
+            raise InvalidFailureError(f"unknown service {self.service!r}: expected {', '.join(SERVICES)}")
         if self.workload is not None and not self.workload.strip():
             raise InvalidFailureError("the workload filter must not be blank")
 
@@ -203,7 +212,7 @@ class FailuresReport:
 
 
 def group_failures(failures: Iterable[Failure]) -> tuple[FailureGroup, ...]:
-    """One group per task run, job execution, HTTP status or error headline; most recent first."""
+    """One group per task run, job execution, HTTP status, or perimeter and error headline; most recent first."""
     buckets: dict[tuple[str, ...], list[Failure]] = {}
     for failure in failures:
         buckets.setdefault(_group_key(failure), []).append(failure)
@@ -224,4 +233,6 @@ def _group_key(failure: Failure) -> tuple[str, ...]:
         return (*base, failure.task.dag_id, failure.task.task_id, failure.task.run or "")
     if failure.execution is not None or failure.http_status is not None:
         return (*base, failure.subject)
+    if failure.perimeter is not None:
+        return (*base, failure.perimeter, failure.headline)
     return (*base, failure.source_log, failure.headline)

@@ -30,7 +30,7 @@ Cloud console.
 Ask from a terminal (`orbee`) or from an AI agent: the MCP server and the Claude Code and
 Antigravity plugins give Claude, Antigravity or any MCP client the same answers, with the same evidence.
 
-> Status: alpha. `orbee brief`, `orbee incident`, `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer, BigQuery),
+> Status: alpha. `orbee brief`, `orbee incident`, `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer, BigQuery, VPC Service Controls),
 > `orbee access`, `orbee coverage`, the MCP server and the Claude Code and Antigravity plugins work end to end; see
 > [the roadmap](docs/roadmap.md). A demo guide, commands and agent prompts:
 > [orbee-demo](https://github.com/tosun-si/orbee-demo).
@@ -109,13 +109,14 @@ The module also grants `reader_members` the **Orbee Reader** custom role on the 
 folder). Without `export_audit_logs` (the default), that role is all it creates: the access the
 default Cloud Logging source needs, see [Permissions](#permissions).
 
-### What failed: Cloud Run, Cloud Composer and BigQuery
+### What failed: Cloud Run, Cloud Composer, BigQuery and VPC Service Controls
 
 ```bash
 orbee failures --since 12h                        # every active project under ORBEE_PARENT
 orbee failures -p solis-dev -p solis-prd --since 24h
 orbee failures -p solis-prd -o json               # with a Logs Explorer link to each failure
 orbee failures --since 7d --service cloud_run --kind request   # 5xx only
+orbee failures --since 7d --service vpc_sc                      # requests a perimeter refused
 ```
 
 Failures are read at the source, in Cloud Logging, project by project: nothing is copied. Orbee
@@ -128,7 +129,10 @@ keeps the `ERROR` entries of:
   scheduler or triggerer errors;
 - **BigQuery**: jobs that failed while running or were refused when submitted, grouped per error
   and per principal, from the Data Access audit logs BigQuery writes by default. A job logged in
-  both audit formats is counted once.
+  both audit formats is counted once;
+- **VPC Service Controls**: requests a service perimeter refused, grouped per perimeter, reason,
+  call and principal, from the Policy Denied audit log (always on). Dry-run violations, which
+  refuse nothing, are left out.
 
 Access is checked first (testIamPermissions), then projects are read in batches of 50 per Cloud
 Logging call: an 84-project organization answers in about 30 seconds over 7 days. When one
@@ -151,7 +155,7 @@ orbee brief --team payments --since 3d -o json
 
 What failed (most entries first), what changed (per project and actor) and the **sensitive**
 changes: IAM policies, service account keys, custom roles, organization policies, firewall rules,
-project deletion. Sensitive changes are grouped per actor, method and resource, people before
+project deletion, VPC Service Controls perimeters and access levels. Sensitive changes are grouped per actor, method and resource, people before
 service accounts: a Terraform apply that rewrites a policy twenty times is one line.
 
 Teams come from a TOML file ([example](docs/owners.example.toml)): a team owns whole projects, and
@@ -179,7 +183,8 @@ start of an episode becomes a lead, ranked by a rule anyone can check:
 
 Besides the project, the changes of the folders and organization above it are read, and those of
 the projects named with `--related` (a Shared VPC host, a project of shared secrets): a change
-there is possible when it is cross-cutting (network, IAM, secret, database, API), unlikely
+there is possible when it is cross-cutting (network, IAM, secret, database, API, a VPC Service
+Controls perimeter), unlikely
 otherwise. Leads are hypotheses, never causes. For the failing Cloud Run services, the metrics
 around the start come with them (Cloud Monitoring): requests, 5xx, p95 latency and instances before
 and after the first failure, and when the 5xx began per the metrics. The answer lists where it read

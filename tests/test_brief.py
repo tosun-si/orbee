@@ -118,6 +118,7 @@ class TestSensitive:
             ("google.iam.admin.v1.UpdateRole", True),
             ("google.cloud.orgpolicy.v2.OrgPolicy.UpdatePolicy", True),
             ("v1.compute.firewalls.insert", True),
+            ("google.identity.accesscontextmanager.v1.AccessContextManager.UpdateServicePerimeter", True),
             ("google.cloud.run.v2.Services.UpdateService", False),
             ("storage.buckets.update", False),
         ],

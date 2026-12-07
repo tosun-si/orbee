@@ -22,7 +22,7 @@ Orbee reads what Google already keeps, at the source:
 | Question | Source |
 |---|---|
 | What changed | Admin Activity audit logs, in Cloud Logging (kept 400 days by Google) |
-| What failed | Cloud Run, BigQuery and Composer logs, in Cloud Logging |
+| What failed | Cloud Run, BigQuery and Composer logs, VPC Service Controls denials, in Cloud Logging |
 | Who has access | IAM policies, in Cloud Asset Inventory |
 | Which projects | Resource Manager |
 

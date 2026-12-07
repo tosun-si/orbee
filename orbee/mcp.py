@@ -31,7 +31,8 @@ INSTRUCTIONS = """\
 Orbee answers questions about a Google Cloud organization across its projects: what to look at this
 morning (morning_brief: failures, changes and sensitive changes per team), what happened to
 a service (investigate_incident: failures, changes before them and ranked leads), what changed
-(Admin Activity audit logs), what failed (Cloud Run services and jobs, Cloud Composer / Airflow, BigQuery jobs)
+(Admin Activity audit logs), what failed (Cloud Run services and jobs, Cloud Composer / Airflow, BigQuery jobs,
+requests refused by a VPC Service Controls perimeter)
 who has access (IAM bindings of every resource), which projects it can see (coverage) and which
 permissions it misses (doctor). It is read-only.
 
@@ -121,11 +122,14 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         ] = None,
         since: Window = "24h",
         service: Annotated[
-            Literal["cloud_run", "bigquery", "composer"] | None, Field(description="Only this product.")
+            Literal["cloud_run", "bigquery", "composer", "vpc_sc"] | None,
+            Field(description="Only this product; vpc_sc: requests a service perimeter refused."),
         ] = None,
         kind: Annotated[
             FailureKind | None,
-            Field(description="Only this kind: request (5xx), container, application, job_execution, job, task..."),
+            Field(
+                description="Only this kind: request (5xx), container, application, job_execution, job, denied, task..."
+            ),
         ] = None,
         workload: Annotated[
             str | None,

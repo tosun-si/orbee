@@ -28,7 +28,7 @@ anyone can check:
 | Strength | Rule |
 |---|---|
 | **strong** | changes the failing workload, at most 15 minutes before the first failure |
-| **possible** | changes it earlier, changes another workload of the project just before (a dependency), or changes access, a secret, the network, a database or an API |
+| **possible** | changes it earlier, changes another workload of the project just before (a dependency), or changes access, a secret, the network, a database, an API or a VPC Service Controls perimeter |
 | **excluded** | after the first failure: it cannot have started it (it may be the fix, or a rollback) |
 | unlikely | any other change of the project before the first failure |
 

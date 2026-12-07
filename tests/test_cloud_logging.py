@@ -6,12 +6,13 @@ from typing import Any
 
 import pytest
 from google.api_core.exceptions import InternalServerError, NotFound, PermissionDenied
-from google.cloud.audit.audit_log_pb2 import AuditLog, AuthenticationInfo
+from google.cloud.audit.audit_log_pb2 import AuditLog, AuthenticationInfo, RequestMetadata
 from google.protobuf.any_pb2 import Any as AnyProto
+from google.protobuf.struct_pb2 import Struct
 from google.rpc.status_pb2 import Status
 
 from orbee.adapters.cloud_logging import COMPOSER_LOGS, CloudLoggingFailureSource, build_failures_filter, to_failure
-from orbee.core.failures import BIGQUERY, CLOUD_RUN, COMPOSER, FailureKind, TaskRef
+from orbee.core.failures import BIGQUERY, CLOUD_RUN, COMPOSER, VPC_SC, FailureKind, TaskRef
 from tests.conftest import NOW
 
 
@@ -114,6 +115,23 @@ class TestBuildFailuresFilter:
         assert 'protoPayload.methodName="jobservice.jobcompleted"' in query
         assert 'protoPayload.methodName="google.cloud.bigquery.v2.JobService.InsertJob"' in query
         assert "getqueryresults" not in query
+
+    def test_given_window_when_building_then_reads_enforced_vpc_sc_denials_only(self) -> None:
+        # when
+        query = build_failures_filter(NOW - timedelta(hours=1), NOW)
+
+        # then: the Policy Denied log, VPC Service Controls entries, dry run left out
+        assert 'log_id("cloudaudit.googleapis.com/policy")' in query
+        assert '"@type"="type.googleapis.com/google.cloud.audit.VpcServiceControlAuditMetadata"' in query
+        assert "NOT protoPayload.metadata.dryRun=true" in query
+
+    def test_given_a_product_when_building_then_reads_only_its_entries(self) -> None:
+        # when
+        query = build_failures_filter(NOW - timedelta(hours=1), NOW, service=VPC_SC)
+
+        # then
+        assert 'log_id("cloudaudit.googleapis.com/policy")' in query
+        assert "cloud_run_revision" not in query and "airflow-worker" not in query and "data_access" not in query
 
 
 class TestToComposerFailure:
@@ -237,6 +255,85 @@ class TestToBigQueryFailure:
         # then
         assert failure.workload == "etl@solis-dev.iam.gserviceaccount.com"
         assert failure.message == "Cannot add required fields to an existing schema. (field: r)"
+
+
+_PERIMETER = "accessPolicies/123/servicePerimeters/data_perimeter"
+
+
+def _denial_payload() -> dict[str, Any]:
+    return {
+        "serviceName": "bigquery.googleapis.com",
+        "methodName": "google.cloud.bigquery.v2.JobService.InsertJob",
+        "resourceName": "projects/482910",
+        "authenticationInfo": {"principalEmail": "etl@solis-dev.iam.gserviceaccount.com"},
+        "requestMetadata": {"callerIp": "203.0.113.7"},
+        "status": {"code": 7, "message": "Request is prohibited by organization's policy."},
+        "metadata": {
+            "@type": "type.googleapis.com/google.cloud.audit.VpcServiceControlAuditMetadata",
+            "violationReason": "NO_MATCHING_ACCESS_LEVEL",
+            "securityPolicyInfo": {"servicePerimeterName": _PERIMETER, "organizationId": "123"},
+        },
+    }
+
+
+def _denial_entry(payload: Any) -> Any:
+    return _entry("audited_resource", {}, "cloudaudit.googleapis.com%2Fpolicy", payload=payload)
+
+
+class TestToVpcScFailure:
+    def test_given_a_refused_request_when_mapping_then_reads_the_perimeter_the_reason_and_who(self) -> None:
+        # when
+        failure = to_failure(_denial_entry(_denial_payload()))
+
+        # then
+        assert (failure.service, failure.kind) == (VPC_SC, FailureKind.DENIED)
+        assert failure.workload == "etl@solis-dev.iam.gserviceaccount.com"
+        assert (failure.perimeter, failure.subject) == ("data_perimeter", "perimeter data_perimeter")
+        assert failure.headline == (
+            "NO_MATCHING_ACCESS_LEVEL: bigquery.googleapis.com google.cloud.bigquery.v2.JobService.InsertJob"
+        )
+        assert failure.message.splitlines()[1:] == ["on projects/482910", "from 203.0.113.7"]
+        assert failure.source_log == "cloudaudit.googleapis.com/policy"
+
+    def test_given_an_egress_violation_without_policy_info_when_mapping_then_names_its_perimeter(self) -> None:
+        # given
+        payload = _denial_payload()
+        payload["metadata"] = {
+            "violationReason": "RESOURCES_NOT_IN_SAME_SERVICE_PERIMETER",
+            "egressViolations": [{"servicePerimeter": _PERIMETER, "targetResource": "projects/999"}],
+        }
+
+        # when
+        failure = to_failure(_denial_entry(payload))
+
+        # then
+        assert failure.perimeter == "data_perimeter"
+        assert failure.headline.startswith("RESOURCES_NOT_IN_SAME_SERVICE_PERIMETER: ")
+
+    def test_given_a_refused_request_the_client_could_not_decode_when_mapping_then_reads_its_metadata(self) -> None:
+        # given: the raw AuditLog, as the client hands it over when it cannot decode a nested message
+        metadata = Struct()
+        metadata.update(
+            {"violationReason": "NO_MATCHING_ACCESS_LEVEL", "securityPolicyInfo": {"servicePerimeterName": _PERIMETER}}
+        )
+        payload = AnyProto()
+        payload.Pack(
+            AuditLog(
+                service_name="storage.googleapis.com",
+                method_name="google.storage.objects.get",
+                authentication_info=AuthenticationInfo(principal_email="alice@example.com"),
+                request_metadata=RequestMetadata(caller_ip="198.51.100.4"),
+                metadata=metadata,
+            )
+        )
+
+        # when
+        failure = to_failure(_denial_entry(payload))
+
+        # then
+        assert (failure.workload, failure.perimeter) == ("alice@example.com", "data_perimeter")
+        assert failure.headline == "NO_MATCHING_ACCESS_LEVEL: storage.googleapis.com google.storage.objects.get"
+        assert "from 198.51.100.4" in failure.message
 
 
 class TestCloudLoggingFailureSource:

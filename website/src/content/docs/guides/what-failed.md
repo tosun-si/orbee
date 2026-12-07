@@ -1,6 +1,6 @@
 ---
 title: What failed
-description: orbee failures — Cloud Run, BigQuery and Composer errors across every project, grouped per error.
+description: orbee failures — Cloud Run, BigQuery and Composer errors, and VPC Service Controls denials, across every project, grouped per error.
 ---
 
 ```bash
@@ -8,6 +8,7 @@ orbee failures --since 12h                                  # every active proje
 orbee failures -p billing-dev -p billing-prd --since 24h
 orbee failures --since 7d --service cloud_run --kind request  # 5xx only
 orbee failures --since 7d --service bigquery                # failed or refused jobs
+orbee failures --since 7d --service vpc_sc                  # requests a perimeter refused
 orbee failures -p billing-prd -o json                       # with a Logs Explorer link to each failure
 ```
 
@@ -19,8 +20,25 @@ Failures are read at the source, in Cloud Logging, at severity `ERROR` and above
 | Cloud Run jobs | `job_execution` (grouped per execution) |
 | BigQuery | `job`: failed while running or refused when submitted, grouped per error and principal |
 | Cloud Composer | `task` (per task run and try), `dag_import` (broken DAGs), `component` (scheduler, triggerer) |
+| VPC Service Controls | `denied`: a request a service perimeter refused, grouped per perimeter, reason, call and principal |
 
-`--service`, `--kind` and `--workload` narrow at the source, before the limit.
+`--service` and `--workload` narrow at the source, before the limit: a busy product or service
+cannot push the others out. `--kind` narrows what was read.
+
+## VPC Service Controls denials
+
+A request refused by a service perimeter is written to the Policy Denied audit log of the
+project, at `ERROR`, whether or not audit logs are configured: no setup, the same Logging read
+permission. Each denial gives the perimeter, the reason Google states (`NO_MATCHING_ACCESS_LEVEL`,
+`RESOURCES_NOT_IN_SAME_SERVICE_PERIMETER`...), the call (service and method), the resource, the
+caller IP and the principal, which is the workload of the failure:
+
+```bash
+orbee failures --service vpc_sc --workload etl@     # what this service account was refused
+```
+
+Dry-run violations are left out: they refuse nothing. In `orbee incident`, a change of a perimeter
+or an access level (Access Context Manager, logged in the organization) is a possible lead.
 
 ## Reading many projects
 

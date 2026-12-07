@@ -15,7 +15,8 @@ first), its changes counted per project and actor, and its **sensitive** changes
 ## Sensitive changes
 
 A change is sensitive when it touches access or the perimeter: IAM policies, service account
-keys, custom roles, organization policies, firewall rules, project deletion. They are grouped per
+keys, custom roles, organization policies, firewall rules, project deletion, VPC Service Controls
+perimeters and access levels. They are grouped per
 actor, method and resource, people before service accounts: a Terraform apply that rewrites the
 same policy twenty times, logged under two method names, is one line with its count. Each group
 links to its latest audit entry.

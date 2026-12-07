@@ -1,10 +1,13 @@
-"""Workload errors read from Cloud Logging at the source, nothing copied: Cloud Run, Cloud Composer, BigQuery.
+"""Workload errors read from Cloud Logging at the source, nothing copied: Cloud Run, Cloud Composer,
+BigQuery, and the requests VPC Service Controls refused.
 
 One call covers every product and a batch of projects. Cloud Run writes 5xx request logs at ERROR,
 and its container failures (crash, memory limit, startup probe) to `run.googleapis.com/varlog/system`;
 Composer writes every Airflow component, task logs labelled with the DAG, task, run and try.
 BigQuery writes a Data Access audit entry at ERROR for a job that fails (`jobservice.jobcompleted`)
 or is refused when submitted (`JobService.InsertJob`); these logs are on by default.
+A request a service perimeter refuses is written to the Policy Denied audit log at ERROR, always on;
+the dry-run entries, refused by nothing, are left out.
 Cloud Logging bills no read: the bound is the number of entries read (`limit`).
 """
 
@@ -27,6 +30,7 @@ from orbee.core.failures import (
     BIGQUERY,
     CLOUD_RUN,
     COMPOSER,
+    VPC_SC,
     Failure,
     FailureKind,
     FailureRead,
@@ -44,6 +48,8 @@ _DATA_ACCESS_LOG = "cloudaudit.googleapis.com/data_access"
 _BIGQUERY_RESOURCES = ("bigquery_resource", "bigquery_project")
 _BIGQUERY_JOB_METHODS = ("jobservice.jobcompleted", "google.cloud.bigquery.v2.JobService.InsertJob")
 """The entries of a failed job. `jobservice.getqueryresults` repeats each failure of a query: left out."""
+_POLICY_DENIED_LOG = "cloudaudit.googleapis.com/policy"
+_VPC_SC_METADATA = "type.googleapis.com/google.cloud.audit.VpcServiceControlAuditMetadata"
 _MAX_PAGE_SIZE = 1000
 _LIST_PERMISSION = "logging.logEntries.list"
 
@@ -61,20 +67,36 @@ _WORKLOAD_FIELDS = (
 BigQuery principal (the workload of a BigQuery failure)."""
 
 
-def build_failures_filter(since: datetime, until: datetime, workload: str | None = None) -> str:
-    """Logging query: errors of Cloud Run services and jobs, of the Airflow components of Composer and
-    of BigQuery jobs; with `workload`, only those of workloads whose name contains it (`:`, any case)."""
+def _product_clauses() -> dict[str, str]:
+    """The entries of each product, as one Logging clause."""
     composer_logs = " OR ".join(f'log_id("{log}")' for log in COMPOSER_LOGS)
     cloud_run = " OR ".join(f'resource.type="{resource}"' for resource in _CLOUD_RUN_RESOURCES)
     bigquery = " OR ".join(f'resource.type="{resource}"' for resource in _BIGQUERY_RESOURCES)
     jobs = " OR ".join(f'protoPayload.methodName="{method}"' for method in _BIGQUERY_JOB_METHODS)
+    return {
+        COMPOSER: f'(resource.type="{_COMPOSER_RESOURCE}" AND ({composer_logs}))',
+        CLOUD_RUN: f"({cloud_run})",
+        BIGQUERY: f'(log_id("{_DATA_ACCESS_LOG}") AND ({bigquery}) AND ({jobs}))',
+        VPC_SC: f'(log_id("{_POLICY_DENIED_LOG}") AND protoPayload.metadata."@type"="{_VPC_SC_METADATA}"'
+        " AND NOT protoPayload.metadata.dryRun=true)",
+    }
+
+
+def build_failures_filter(
+    since: datetime, until: datetime, workload: str | None = None, service: str | None = None
+) -> str:
+    """Logging query: errors of Cloud Run services and jobs, of the Airflow components of Composer, of
+    BigQuery jobs, and the requests a service perimeter refused. With `service`, only the entries of
+    that product; with `workload`, only those of workloads whose name contains it (`:`, any case).
+    Both narrow at the source, before the limit: a busy product cannot push the others out."""
+    clauses = _product_clauses()
+    products = " OR ".join([clauses[service]] if service else clauses.values())
     return "\n".join(
         [
             "severity>=ERROR",
             f'timestamp>="{_rfc3339(since)}"',
             f'timestamp<"{_rfc3339(until)}"',
-            f'((resource.type="{_COMPOSER_RESOURCE}" AND ({composer_logs})) OR {cloud_run}'
-            f' OR (log_id("{_DATA_ACCESS_LOG}") AND ({bigquery}) AND ({jobs})))',
+            f"({products})",
             *([f"({' OR '.join(f'{field}:{_quote(workload)}' for field in _WORKLOAD_FIELDS)})"] if workload else []),
         ]
     )
@@ -111,7 +133,7 @@ class CloudLoggingFailureSource:
     def description(self) -> str:
         return (
             "Cloud Logging (Cloud Run services and jobs; Cloud Composer Airflow components; "
-            "BigQuery jobs; severity >= ERROR)"
+            "BigQuery jobs; VPC Service Controls denials; severity >= ERROR)"
         )
 
     def unreadable(self, projects: Sequence[str]) -> dict[str, str]:
@@ -120,11 +142,17 @@ class CloudLoggingFailureSource:
         return {project: reason for project, reason in reasons.items() if reason is not None}
 
     def read_failures(
-        self, projects: Sequence[str], since: datetime, until: datetime, limit: int, workload: str | None = None
+        self,
+        projects: Sequence[str],
+        since: datetime,
+        until: datetime,
+        limit: int,
+        workload: str | None = None,
+        service: str | None = None,
     ) -> FailureRead:
         unreachable = self.unreadable(projects)
         readable = [project for project in projects if project not in unreachable]
-        query = build_failures_filter(since, until, workload)
+        query = build_failures_filter(since, until, workload, service)
         failures: list[Failure] = []
         truncated: list[str] = []
         for start in range(0, len(readable), self._batch_size):
@@ -198,8 +226,10 @@ class CloudLoggingFailureSource:
 
 
 def to_failure(entry: Any) -> Failure:
-    """A Cloud Run or Composer log entry (google.cloud.logging LogEntry) as a Failure."""
+    """A Cloud Run, Composer, BigQuery or VPC Service Controls entry (google.cloud.logging LogEntry) as a Failure."""
     project = _resource_labels(entry).get("project_id") or _log_project(entry.log_name)
+    if _log_id(entry.log_name) == _POLICY_DENIED_LOG:
+        return _vpc_sc_failure(project, entry)
     resource_type = entry.resource.type if entry.resource else ""
     if resource_type == _COMPOSER_RESOURCE:
         return _composer_failure(project, entry)
@@ -221,6 +251,38 @@ def _bigquery_failure(project: str, entry: Any) -> Failure:
         message=fields.status_message or f"{fields.method or 'job'} failed (code {fields.status_code})",
         log_entry_id=entry.insert_id,
     )
+
+
+def _vpc_sc_failure(project: str, entry: Any) -> Failure:
+    """`NO_MATCHING_ACCESS_LEVEL: bigquery.googleapis.com ...InsertJob`, then the resource and the caller."""
+    fields = audit_fields(entry.payload)
+    metadata = fields.metadata
+    violation = metadata.get("violationReason") or "refused"
+    call = " ".join(part for part in (fields.service, fields.method) if part) or "a request"
+    target = fields.resource or ", ".join(metadata.get("resourceNames") or ())
+    details = [f"on {target}" if target else "", f"from {fields.caller_ip}" if fields.caller_ip else ""]
+    return Failure(
+        timestamp=entry.timestamp,
+        project_id=project,
+        service=VPC_SC,
+        workload=fields.actor or "unknown",
+        location="",
+        source_log=_POLICY_DENIED_LOG,
+        kind=FailureKind.DENIED,
+        message="\n".join([f"{violation}: {call}", *(detail for detail in details if detail)]),
+        log_entry_id=entry.insert_id,
+        perimeter=_perimeter(metadata),
+    )
+
+
+def _perimeter(metadata: Mapping[str, Any]) -> str | None:
+    """`accessPolicies/1/servicePerimeters/data` → `data`: the perimeter of the policy, else of a violation."""
+    policy = metadata.get("securityPolicyInfo")
+    names = [policy.get("servicePerimeterName")] if isinstance(policy, Mapping) else []
+    for key in ("ingressViolations", "egressViolations"):
+        names += [item.get("servicePerimeter") for item in metadata.get(key) or () if isinstance(item, Mapping)]
+    name = next((name for name in names if name), None)
+    return name.rsplit("/", 1)[-1] if name else None
 
 
 def _one_per_job(entries: list[Any]) -> list[Any]:

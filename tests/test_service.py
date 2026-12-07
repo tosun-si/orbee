@@ -8,6 +8,7 @@ import pytest
 from orbee import service
 from orbee.core.changes import ChangeFilter
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
+from orbee.core.failures import VPC_SC, FailureFilter, FailureKind
 from orbee.core.permissions import READER_PERMISSIONS
 from tests.conftest import (
     NOW,
@@ -17,6 +18,7 @@ from tests.conftest import (
     FakeProjectDirectory,
     make_event,
     make_failure,
+    make_run_failure,
 )
 
 PARENT = "organizations/123456789012"
@@ -128,6 +130,20 @@ class TestListFailures:
         assert [item.project_id for item in report.unreachable] == ["solis-prd"]
         assert len(report.groups) == 1
         assert report.complete is False
+
+    def test_given_a_product_filter_when_listing_then_a_noisy_product_cannot_push_it_out_of_the_limit(self) -> None:
+        # given: twenty 5xx, newer than the one denial, and a limit of five entries
+        denial = replace(make_failure(50), service=VPC_SC, kind=FailureKind.DENIED, task=None, perimeter="data")
+        source = FakeFailureSource([make_run_failure(minutes) for minutes in range(1, 21)] + [denial])
+
+        # when
+        report = service.list_failures(
+            NOW - timedelta(hours=1), ["solis-dev"], 5, source=source, clock=_clock, match=FailureFilter(service=VPC_SC)
+        )
+
+        # then
+        assert [group.latest.subject for group in report.groups] == ["perimeter data"]
+        assert report.complete is True
 
     def test_given_every_project_unreachable_when_listing_then_raises_instead_of_reporting_no_failure(self) -> None:
         # given
