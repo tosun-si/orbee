@@ -1,6 +1,6 @@
 ---
 title: MCP server
-description: Use Orbee from any MCP client — Claude Code, Gemini CLI and others — over stdio.
+description: Use Orbee from any MCP client — Claude Code, Antigravity and others — over stdio.
 ---
 
 `orbee mcp` serves the questions as read-only MCP tools over stdio. They return the same payloads
@@ -14,23 +14,15 @@ claude mcp add orbee -s user -e ORBEE_PROJECT=my-platform-tools \
   -e ORBEE_PARENT=organizations/123456789012 -- uvx orbee mcp
 ```
 
-## Gemini CLI
+## Antigravity, without the plugin
 
-```json
-// ~/.gemini/settings.json
-{
-  "mcpServers": {
-    "orbee": {
-      "command": "uvx",
-      "args": ["orbee", "mcp"],
-      "env": {
-        "ORBEE_PROJECT": "my-platform-tools",
-        "ORBEE_PARENT": "organizations/123456789012"
-      }
-    }
-  }
-}
+```bash
+agy mcp add orbee -e ORBEE_PROJECT=my-platform-tools \
+  -e ORBEE_PARENT=organizations/123456789012 uvx orbee mcp
 ```
+
+Gemini CLI reads the same `mcpServers` block from `~/.gemini/settings.json`; Google now points
+individual users to Antigravity CLI.
 
 ## Any other client
 

@@ -4,7 +4,7 @@ description: An Agent Skill that teaches any agent to answer with Orbee the righ
 ---
 
 The [`skills/orbee`](https://github.com/tosun-si/orbee/tree/main/skills/orbee) folder is an
-[Agent Skill](https://agentskills.io). The Claude Code plugin ships it; any agent that reads
+[Agent Skill](https://agentskills.io). The Claude Code and Antigravity plugins ship it; any agent that reads
 Agent Skills can use it with the [MCP server](../mcp-server/).
 
 It teaches the agent to:
