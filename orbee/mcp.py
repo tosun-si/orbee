@@ -35,7 +35,8 @@ morning (morning_brief: failures, changes and sensitive changes per team), what 
 a service (investigate_incident: failures, changes before them and ranked leads), what changed
 (Admin Activity audit logs), what failed (Cloud Run services and jobs, Cloud Composer / Airflow, BigQuery jobs,
 requests refused by a VPC Service Controls perimeter)
-who has access (IAM bindings of every resource), which projects it can see (coverage) and which
+who has access (IAM bindings of every resource), whether someone can reach a resource and through which group
+or parent (check_access, rate-limited: once per question), which projects it can see (coverage) and which
 permissions it misses (doctor). It is read-only.
 
 When you report an answer:
@@ -214,14 +215,46 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         projects and resources (buckets, datasets, secrets...), with its risks.
 
         Direct bindings only: access through a group's members or inherited from a parent is not
-        expanded: an empty answer is not proof of no access. Answer "can X access Y" with "no direct
-        binding found" and say that groups and parents were not checked. `truncated` means bindings are
+        expanded: an empty answer is not proof of no access. For "can X access Y", call check_access,
+        which expands them. `truncated` means bindings are
         missing. To find who granted a binding and when, call list_changes with method SetIamPolicy.
         """
         report = _answer(
             lambda: services().list_access(AccessFilter(member=member, role=role, resource=resource), limit, risky_only)
         )
         return payloads.access(report)
+
+    @server.tool(annotations=_READ_ONLY, structured_output=True)
+    def check_access(
+        principal: Annotated[
+            str, Field(description="Who: user:alice@example.com, group:…, serviceAccount:…, or a bare email.")
+        ],
+        resource: Annotated[
+            str,
+            Field(
+                description="What: projects/<id>, folders/<n>, organizations/<n> or a full resource name, e.g. "
+                "//storage.googleapis.com/projects/_/buckets/<bucket>, "
+                "//bigquery.googleapis.com/projects/<p>/datasets/<d>."
+            ),
+        ],
+        permissions: Annotated[
+            list[str] | None,
+            Field(description="Only these permissions, e.g. storage.objects.get; empty means any role."),
+        ] = None,
+    ) -> dict[str, Any]:
+        """Can a principal reach a resource: the IAM bindings that give access, directly, through nested
+        groups or inherited from a folder or the organization, from Policy Analyzer.
+
+        Use it for "can X access Y", "why does X have access to Y", "through which group". Repeat
+        `answer` as is: `granted`, `conditional` (depends on an IAM condition), `no_path_found` (no
+        allow-policy path; deny policies not evaluated) or `unknown` (partial analysis: never say
+        "no access"). Give the path (role, granted_on, via_groups) and its evidence_url, and the
+        `not_checked` limits. Each call spends one of 20 Policy Analyzer queries per organization per
+        day: call it once per question, never in a loop over projects or principals; to list who has
+        access to something, use list_access.
+        """
+        check = _answer(lambda: services().check_access(principal, resource, permissions or ()))
+        return payloads.access_check(check)
 
     @server.tool(annotations=_READ_ONLY, structured_output=True)
     def morning_brief(

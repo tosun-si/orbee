@@ -16,7 +16,9 @@ CUSTOM_ROLE_TITLE = "Orbee Reader"
 CUSTOM_ROLE_DESCRIPTION = "Read-only: list the projects and folders, read their log entries, metrics and IAM policies."
 
 READER_PERMISSIONS = (
+    "cloudasset.assets.analyzeIamPolicy",
     "cloudasset.assets.searchAllIamPolicies",
+    "cloudasset.assets.searchAllResources",
     "logging.logEntries.list",
     "monitoring.timeSeries.list",
     "resourcemanager.folders.get",
@@ -27,7 +29,8 @@ READER_PERMISSIONS = (
 `resourcemanager.*.get` decides which projects and folders the searches return,
 `logging.logEntries.list` reads the logs; no `logging.views.access` is needed for the _Default bucket.
 `monitoring.timeSeries.list` counts the 5xx of the Cloud Run services, exact where the logs are cut.
-`cloudasset.assets.searchAllIamPolicies` lists the IAM bindings of everything below the parent.
+`cloudasset.assets.searchAllIamPolicies` lists the IAM bindings of everything below the parent;
+with `analyzeIamPolicy` and `searchAllResources`, Policy Analyzer answers "can X reach Y" (`orbee can`).
 """
 
 
@@ -57,7 +60,7 @@ REQUIREMENTS = {
         Target.PARENT,
         READER_PERMISSIONS,
         ("roles/browser", "roles/logging.viewer", "roles/monitoring.viewer", "roles/cloudasset.viewer"),
-        ("access", "brief", "changes", "coverage", "failures"),
+        ("access", "brief", "can", "changes", "coverage", "failures"),
         "list the projects under the parent, read their logs, metrics and IAM policies",
     ),
     Target.PROJECT: Requirement(

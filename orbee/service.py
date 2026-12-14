@@ -16,6 +16,7 @@ from orbee.core.access import AccessFilter, AccessReport, Grant, risks
 from orbee.core.brief import Brief, Ownership, build_brief
 from orbee.core.changes import NO_FILTER, ChangeFilter, ChangesReport
 from orbee.core.coverage import CoverageReport, build_coverage
+from orbee.core.effective_access import AccessCheck, parse_principal, parse_resource
 from orbee.core.errors import InvalidScopeError, SourceUnavailableError
 from orbee.core.failures import (
     CLOUD_RUN,
@@ -41,6 +42,7 @@ from orbee.core.permissions import REQUIREMENTS, Check, DoctorReport, Target, ev
 from orbee.core.requests import ServerErrors, ServiceMetrics, counted_since, keep, step_for
 from orbee.core.scope import Scope
 from orbee.ports import (
+    AccessAnalyzer,
     AuditEventSource,
     FailureSource,
     IamPolicySource,
@@ -303,6 +305,36 @@ def list_access(
         match=match,
         internal_domains=domains,
         risky_only=risky_only,
+    )
+
+
+def check_access(
+    scope: str,
+    principal: str,
+    resource: str,
+    permissions: Iterable[str] = (),
+    *,
+    analyzer: AccessAnalyzer,
+    clock: Callable[[], datetime],
+) -> AccessCheck:
+    """Can `principal` reach `resource`, and through which binding, group and parent.
+
+    `scope` is the organization or folder whose policies count: a binding above it is not seen.
+    Without `permissions`, every role the principal holds on the resource; with them, only the
+    bindings whose role contains one. One call is one analysis of a rate-limited source.
+    """
+    wanted = tuple(dict.fromkeys(permission.strip() for permission in permissions if permission.strip()))
+    principal, resource = parse_principal(principal), parse_resource(resource)
+    collected_at = clock()
+    analysis = analyzer.analyze(scope, principal, resource, wanted)
+    return AccessCheck(
+        source=analyzer.description,
+        scope=scope,
+        principal=principal,
+        resource=resource,
+        permissions=wanted,
+        collected_at=collected_at,
+        analysis=analysis,
     )
 
 

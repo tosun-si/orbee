@@ -21,7 +21,7 @@ across all the projects of an organization at once:
 - What changed since yesterday, and who changed it?
 - What failed last night on this team's projects?
 - What happened to this service: what failed, and which change came right before?
-- Who holds a direct IAM binding on this resource, and is anything public or external?
+- Who has access to this resource, is anything public or external, and can this person reach it, through which group?
 
 Orbee is **read-only** and needs **no setup**: it reads the audit logs and the workload logs
 Google already keeps in every project, and links every answer to its evidence in the Google
@@ -210,11 +210,30 @@ carries its risks: **public** (`allUsers`, `allAuthenticatedUsers`), **basic_rol
 editor granted to a person or a group) and **external** (a user, group or domain outside the
 organization's domain, or `ORBEE_INTERNAL_DOMAINS`). Bindings are direct: access through a
 group's members or inherited from a parent is not expanded, so an empty answer for a member is
-not proof that they have no access: they may reach the resource through a group or a parent.
-Who granted a binding, and when, is `orbee changes --method SetIamPolicy`.
+not proof that they have no access: ask `orbee can` for that. Who granted a binding, and when,
+is `orbee changes --method SetIamPolicy`.
 
 The command exits with code `3` when the bindings are cut at `--limit`. Cloud Asset Inventory is
 billed and quota-checked on `ORBEE_PROJECT`: enable `cloudasset.googleapis.com` there.
+
+### Can this person reach this resource: groups and parents expanded
+
+```bash
+orbee can alice@example.com projects/billing-prd
+orbee can group:data@example.com //storage.googleapis.com/projects/_/buckets/exports -P storage.objects.get
+```
+
+Policy Analyzer expands the nested groups and the folders and organization above the resource,
+and names each path: the role, where it is granted, the groups in between, its IAM condition.
+The verdict never claims more than the analysis saw: **granted**, **conditional** (depends on an
+IAM condition), **no path found** (allow policies only: deny policies are not evaluated), or
+**unknown** when groups or policies could not be read, which is never reported as "no access".
+Exits with `0` when granted, `3` when unknown or conditional, `4` when no path is found.
+
+Policy Analyzer allows **20 queries per organization per day** without Security Command Center
+Premium or Enterprise, shared by every Policy Analyzer tool: one question is one query. Expanding
+a Google group needs `groups.read` in Google Workspace or Cloud Identity; a group Orbee cannot read
+makes the answer unknown, with the group named.
 
 ### Coverage: where Orbee is blind
 
@@ -248,7 +267,7 @@ Every permission Orbee needs is a read. The list is the contract, short enough t
 
 | Where | Permissions | For | Predefined alternative |
 |---|---|---|---|
-| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list`, `monitoring.timeSeries.list`, `cloudasset.assets.searchAllIamPolicies` | `access`, `brief`, `changes`, `coverage`, `failures` | `roles/browser` + `roles/logging.viewer` + `roles/monitoring.viewer` + `roles/cloudasset.viewer` |
+| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list`, `monitoring.timeSeries.list`, `cloudasset.assets.searchAllIamPolicies`, `cloudasset.assets.searchAllResources`, `cloudasset.assets.analyzeIamPolicy` | `access`, `brief`, `can`, `changes`, `coverage`, `failures` | `roles/browser` + `roles/logging.viewer` + `roles/monitoring.viewer` + `roles/cloudasset.viewer` |
 | Each project, without a parent | `resourcemanager.projects.get`, `logging.logEntries.list`, `monitoring.timeSeries.list` | `changes -p`, `failures -p` | `roles/logging.viewer` + `roles/monitoring.viewer` |
 | Project hosting the dataset (BigQuery source only) | `bigquery.jobs.create` | `changes`, `coverage` | `roles/bigquery.jobUser` |
 | Audit dataset (BigQuery source only) | `bigquery.tables.get`, `bigquery.tables.getData` | `changes`, `coverage` | `roles/bigquery.dataViewer` |
@@ -293,7 +312,7 @@ select `orbee` and press Space; in the IDE, Customizations > Installed.
 ## MCP server
 
 `orbee mcp` serves the same questions as read-only MCP tools over stdio: `list_changes`,
-`list_failures`, `list_access`, `investigate_incident`, `coverage` and `doctor`, with the same `source` choice
+`list_failures`, `list_access`, `check_access`, `investigate_incident`, `morning_brief`, `coverage` and `doctor`, with the same `source` choice
 as `--source`. Their
 answers are sized for an agent's context: `list_failures` returns a summary per project and kind
 then the 50 most recent groups with their first line (`detail` for full messages), and

@@ -13,7 +13,8 @@ from orbee.core.access import AccessReport
 from orbee.core.brief import Brief, TeamBrief
 from orbee.core.changes import ChangeEvent, ChangesReport
 from orbee.core.coverage import CoverageReport
-from orbee.core.evidence import entry_url, iam_page_url, log_entry_url
+from orbee.core.effective_access import LIMITS, AccessCheck, answer
+from orbee.core.evidence import entry_url, iam_page_url, log_entry_url, resource_iam_page_url
 from orbee.core.failures import FailureGroup, FailuresReport
 from orbee.core.incident import IncidentReport, Lead, LeadStrength, MetricsAtStart
 from orbee.core.permissions import DoctorReport, grant_commands
@@ -245,6 +246,36 @@ def access(report: AccessReport) -> dict[str, Any]:
         ],
     }
     return payload
+
+
+def access_check(check: AccessCheck) -> dict[str, Any]:
+    return {
+        "source": check.source,
+        "scope": check.scope,
+        "principal": check.principal,
+        "resource": check.resource,
+        "permissions": list(check.permissions),
+        "collected_at": check.collected_at.isoformat(),
+        "verdict": str(check.verdict),
+        "answer": answer(check),
+        "fully_explored": check.analysis.fully_explored,
+        "gaps": list(check.analysis.gaps),
+        "paths": [
+            {
+                "role": path.role,
+                "granted_on": path.granted_on,
+                "inherited": check.is_inherited(path),
+                "member": path.member,
+                "via_groups": list(path.via_groups),
+                "accesses": list(path.accesses),
+                "condition": path.condition,
+                "condition_met": path.condition_met,
+                "evidence_url": resource_iam_page_url(path.granted_on),
+            }
+            for path in check.paths
+        ],
+        "not_checked": list(LIMITS),
+    }
 
 
 def _not_checked(report: IncidentReport) -> list[str]:

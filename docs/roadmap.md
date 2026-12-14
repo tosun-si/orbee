@@ -79,8 +79,8 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 
 ### v0.8: who can reach what, and where else to look
 
-- [ ] Inherited bindings and nested groups expanded (Policy Analyzer, Cloud Identity): "can X
-      access Y", through which group or parent
+- [x] Inherited bindings and nested groups expanded (Policy Analyzer): "can X access Y", through
+      which group or parent (`orbee can`, `check_access`)
 - [ ] Related projects of an incident found without being named (Shared VPC host from Compute)
 - [ ] The perimeters a project belongs to, their ingress and egress rules (Access Context Manager)
 

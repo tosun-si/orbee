@@ -1,6 +1,6 @@
 ---
 name: orbee
-description: How to answer questions about a Google Cloud organization with the Orbee MCP tools (morning_brief, investigate_incident, list_failures, list_changes, list_access, coverage, doctor) — what changed, what failed, who has access, what happened to a service — with evidence and without claiming causes. Use when the Orbee MCP server is connected and the user asks about incidents, errors, 5xx, failed jobs, deployments, IAM changes, public or external access, or blind spots across GCP projects.
+description: How to answer questions about a Google Cloud organization with the Orbee MCP tools (morning_brief, investigate_incident, list_failures, list_changes, list_access, check_access, coverage, doctor) — what changed, what failed, who has access, what happened to a service — with evidence and without claiming causes. Use when the Orbee MCP server is connected and the user asks about incidents, errors, 5xx, failed jobs, deployments, IAM changes, public or external access, or blind spots across GCP projects.
 license: Apache-2.0
 compatibility: Needs the Orbee MCP server (`uvx orbee mcp`, PyPI package orbee) with ORBEE_PROJECT and ORBEE_PARENT set, and the Orbee Reader role on the organization.
 ---
@@ -21,6 +21,7 @@ carries its source, window and blind spots: your job is to keep them in what you
 | "Why was this call refused?", "blocked by VPC SC?", "PERMISSION_DENIED by organization's policy" | `list_failures` with `service: vpc_sc` (and `workload`: the principal), then `list_changes` with `method: accesscontextmanager` |
 | "What changed?", "who changed <thing>?", "who granted <role>?" | `list_changes` with `method`, `resource` or `actor` |
 | "Who has access to <thing>?", "anything public or external?" | `list_access` (`risky_only` for risks) |
+| "Can <person> access <thing>?", "why does X have access?", "through which group?" | `check_access`, once per question |
 | "Can I trust this?", "is this everything?" | `coverage` |
 | A tool says a source is unreachable or a permission is missing | `doctor`, and relay its grant commands |
 | "Show it as a page / timeline / chart", "something to attach to the postmortem" | the `orbee` CLI: `orbee incident ... -o html` (see below) |
@@ -94,8 +95,10 @@ open <svc>-incident.html   # xdg-open on Linux
 - Access findings name real people and exposures: report them plainly, do not speculate about
   intent.
 - `list_access` returns direct bindings only: group members and inherited bindings are not
-  expanded. Never answer "X has no access to Y" from an empty result; say "no direct binding
-  found", and that access through a group or a parent was not checked.
+  expanded. Never answer "X has no access to Y" from an empty result: call `check_access`.
+- `check_access` spends one of 20 Policy Analyzer queries per organization per day: once per
+  question, never in a loop over projects or principals. Repeat its `answer`; `unknown` is never
+  "no access", and `no_path_found` still leaves deny policies unchecked: give `not_checked`.
 
 ## Example: "Did a change break our public services this week?"
 

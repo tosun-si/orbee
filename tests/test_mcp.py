@@ -48,6 +48,7 @@ class TestTools:
 
         # then
         assert {tool.name for tool in tools} == {
+            "check_access",
             "coverage",
             "doctor",
             "investigate_incident",
@@ -254,6 +255,7 @@ class TestStdioServer:
 
         # then
         assert {tool.name for tool in tools} == {
+            "check_access",
             "coverage",
             "doctor",
             "investigate_incident",

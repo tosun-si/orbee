@@ -62,6 +62,19 @@ What failed, what changed just before, and which changes are leads, on one timel
 | `--risky` | off | only bindings with a risk: public, basic role to a person, external |
 | `--limit` | `5000` | maximum number of bindings read |
 
+## orbee can
+
+`orbee can PRINCIPAL RESOURCE`: `PRINCIPAL` is `user:`, `group:`, `serviceAccount:`, or a bare
+email; `RESOURCE` is `projects/<id>`, `folders/<n>`, `organizations/<n>` or a full resource name
+(`//storage.googleapis.com/projects/_/buckets/<bucket>`).
+
+| Option | Default | |
+|---|---|---|
+| `--permission`, `-P` | any role | only this permission, repeatable: `storage.objects.get` |
+
+Exits with `0` when granted, `3` when unknown or conditional, `4` when no path is found. One run
+is one Policy Analyzer query: 20 per organization per day.
+
 ## orbee coverage
 
 | Option | Default | |

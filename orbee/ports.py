@@ -9,6 +9,7 @@ from typing import Protocol
 from orbee.core.access import AccessFilter, Binding
 from orbee.core.changes import NO_FILTER, ChangeEvent, ChangeFilter
 from orbee.core.coverage import ProjectRef
+from orbee.core.effective_access import AccessAnalysis
 from orbee.core.failures import FailureRead
 from orbee.core.permissions import Target
 from orbee.core.requests import ServerErrorRead, ServiceMetrics
@@ -162,4 +163,20 @@ class IamPolicySource(Protocol):
 
     def internal_domains(self, parent: str) -> frozenset[str]:
         """The domains of the organization above `parent`; empty when they cannot be read."""
+        ...
+
+
+class AccessAnalyzer(Protocol):
+    """Finds the paths that give a principal access to a resource, groups and parents expanded. Read-only."""
+
+    @property
+    def description(self) -> str:
+        """Where the analysis comes from, shown with every answer."""
+        ...
+
+    def analyze(self, scope: str, principal: str, resource: str, permissions: Sequence[str]) -> AccessAnalysis:
+        """The allow-policy bindings under `scope` that give `principal` a role, or one of `permissions`, on
+        `resource`, directly, through a group or from a parent. One call is one analysis: the source can be
+        rate-limited per day. Raises SourceUnavailableError when it cannot answer, the quota included.
+        """
         ...

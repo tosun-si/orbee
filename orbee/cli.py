@@ -12,6 +12,7 @@ from orbee import render
 from orbee.core import window
 from orbee.core.access import AccessFilter
 from orbee.core.changes import AuditSource, ChangeFilter
+from orbee.core.effective_access import Verdict
 from orbee.core.errors import InvalidWindowError, OrbeeError
 from orbee.core.failures import FailureFilter, FailureKind
 from orbee.settings import load_settings
@@ -241,6 +242,48 @@ def access(
     else:
         render.access_table(report, Console())
     if not report.complete:
+        raise typer.Exit(code=PARTIAL_EXIT_CODE)
+
+
+NO_PATH_EXIT_CODE = 4
+
+
+@app.command()
+def can(
+    principal: Annotated[
+        str, typer.Argument(help="Who: user:alice@example.com, group:…, serviceAccount:…, or a bare email.")
+    ],
+    resource: Annotated[
+        str,
+        typer.Argument(
+            help="What: projects/<id>, folders/<n>, organizations/<n> or a full resource name, "
+            "e.g. //storage.googleapis.com/projects/_/buckets/<bucket>."
+        ),
+    ],
+    permission: Annotated[
+        list[str] | None,
+        typer.Option("--permission", "-P", help="Only this permission (repeatable), e.g. storage.objects.get."),
+    ] = None,
+    output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
+) -> None:
+    """Can PRINCIPAL reach RESOURCE: the bindings that give access, through groups and parents (Policy Analyzer).
+
+    One question is one Policy Analyzer query: 20 per organization per day without Security
+    Command Center Premium or Enterprise. Exits with 0 when access is granted, 3 when it is
+    unknown or depends on an IAM condition, 4 when no path is found.
+    """
+    try:
+        check = services().check_access(principal, resource, permission or ())
+    except OrbeeError as exc:
+        _fail(exc)
+
+    if output is Output.JSON:
+        typer.echo(render.access_check_json(check))
+    else:
+        render.access_check_table(check, Console())
+    if check.verdict is Verdict.NO_PATH_FOUND:
+        raise typer.Exit(code=NO_PATH_EXIT_CODE)
+    if check.verdict is not Verdict.GRANTED:
         raise typer.Exit(code=PARTIAL_EXIT_CODE)
 
 

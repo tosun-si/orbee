@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from orbee.core.access import AccessFilter, Binding
 from orbee.core.changes import NO_FILTER, ChangeEvent, ChangeFilter
 from orbee.core.coverage import ProjectRef
+from orbee.core.effective_access import AccessAnalysis
 from orbee.core.errors import SourceUnavailableError
 from orbee.core.failures import (
     CLOUD_RUN,
@@ -280,6 +281,21 @@ class FakeIamPolicySource:
 
     def internal_domains(self, parent: str) -> frozenset[str]:
         return self._domains
+
+
+class FakeAccessAnalyzer:
+    description = "fake access analyzer"
+
+    def __init__(self, analysis: AccessAnalysis | None = None, error: str | None = None) -> None:
+        self._analysis = analysis or AccessAnalysis(paths=(), fully_explored=True)
+        self._error = error
+        self.queries: list[tuple[str, str, str, tuple[str, ...]]] = []
+
+    def analyze(self, scope: str, principal: str, resource: str, permissions: Sequence[str]) -> AccessAnalysis:
+        self.queries.append((scope, principal, resource, tuple(permissions)))
+        if self._error:
+            raise SourceUnavailableError(self._error)
+        return self._analysis
 
 
 def make_binding(member: str, role: str = "roles/viewer", project: str | None = "solis-dev") -> Binding:

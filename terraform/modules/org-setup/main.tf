@@ -92,7 +92,9 @@ resource "google_project_iam_member" "readers_job_user" {
 # services, inherited by every project. The custom role holds only what Orbee reads: no write permission.
 locals {
   reader_permissions = [
+    "cloudasset.assets.analyzeIamPolicy",
     "cloudasset.assets.searchAllIamPolicies",
+    "cloudasset.assets.searchAllResources",
     "logging.logEntries.list",
     "monitoring.timeSeries.list",
     "resourcemanager.folders.get",

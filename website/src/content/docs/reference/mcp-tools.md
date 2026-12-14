@@ -81,7 +81,20 @@ projects whose metrics could not be read.
 | `limit` | `5000` | maximum number of bindings returned |
 
 Direct bindings only: group members and bindings inherited from a parent are not expanded. An
-empty answer for a member is not proof that they have no access.
+empty answer for a member is not proof that they have no access: use `check_access`.
+
+## check_access
+
+| Parameter | Default | |
+|---|---|---|
+| `principal` | required | `user:`, `group:`, `serviceAccount:`, or a bare email |
+| `resource` | required | `projects/<id>`, `folders/<n>`, `organizations/<n>` or a full resource name |
+| `permissions` | any role | only these permissions |
+
+Policy Analyzer, groups and parents expanded. Returns `verdict` (`granted`, `conditional`,
+`no_path_found`, `unknown`), `answer` (one sentence to repeat as is), the `paths` (role,
+`granted_on`, `inherited`, `via_groups`, condition, `evidence_url`), `gaps` (what could not be read)
+and `not_checked`. Each call spends one of 20 Policy Analyzer queries per organization per day.
 
 ## coverage
 
