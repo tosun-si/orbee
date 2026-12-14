@@ -52,6 +52,8 @@ orbee changes --since 200d -p solis-dev --method UpdateProject   # who renamed t
 orbee changes --since 7d --actor alice@ --resource billing       # any case, substring
 ```
 
+To upgrade the CLI and the plugins later: [Upgrade](https://tosun-si.github.io/orbee/start/installation/#upgrade).
+
 ### What changed: Admin Activity audit logs
 
 ```
