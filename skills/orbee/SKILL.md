@@ -91,6 +91,9 @@ open <svc>-incident.html   # xdg-open on Linux
 - Give the `evidence_url` of every fact you rely on, so a person can check it in the console.
 - Access findings name real people and exposures: report them plainly, do not speculate about
   intent.
+- `list_access` returns direct bindings only: group members and inherited bindings are not
+  expanded. Never answer "X has no access to Y" from an empty result; say "no direct binding
+  found", and that access through a group or a parent was not checked.
 
 ## Example: "Did a change break our public services this week?"
 

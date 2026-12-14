@@ -76,6 +76,9 @@ projects whose metrics could not be read.
 | `risky_only` | `false` | only bindings with a risk |
 | `limit` | `5000` | maximum number of bindings returned |
 
+Direct bindings only: group members and bindings inherited from a parent are not expanded. An
+empty answer for a member is not proof that they have no access.
+
 ## coverage
 
 `since` (default `7d`), `source`. Which projects Orbee sees, and its blind spots.
