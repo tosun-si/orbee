@@ -21,7 +21,7 @@ across all the projects of an organization at once:
 - What changed since yesterday, and who changed it?
 - What failed last night on this team's projects?
 - What happened to this service: what failed, and which change came right before?
-- Who has access to this resource, and through which group or inherited binding?
+- Who holds a direct IAM binding on this resource, and is anything public or external?
 
 Orbee is **read-only** and needs **no setup**: it reads the audit logs and the workload logs
 Google already keeps in every project, and links every answer to its evidence in the Google
@@ -207,8 +207,9 @@ resources with a policy of their own: buckets, datasets, secrets, service accoun
 carries its risks: **public** (`allUsers`, `allAuthenticatedUsers`), **basic_role** (owner or
 editor granted to a person or a group) and **external** (a user, group or domain outside the
 organization's domain, or `ORBEE_INTERNAL_DOMAINS`). Bindings are direct: access through a
-group's members or inherited from a parent is not expanded. Who granted a binding, and when, is
-`orbee changes --method SetIamPolicy`.
+group's members or inherited from a parent is not expanded, so an empty answer for a member is
+not proof that they have no access: they may reach the resource through a group or a parent.
+Who granted a binding, and when, is `orbee changes --method SetIamPolicy`.
 
 The command exits with code `3` when the bindings are cut at `--limit`. Cloud Asset Inventory is
 billed and quota-checked on `ORBEE_PROJECT`: enable `cloudasset.googleapis.com` there.

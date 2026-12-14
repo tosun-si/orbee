@@ -206,7 +206,8 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         projects and resources (buckets, datasets, secrets...), with its risks.
 
         Direct bindings only: access through a group's members or inherited from a parent is not
-        expanded, so say so when you answer "can X access Y". `truncated` means bindings are
+        expanded: an empty answer is not proof of no access. Answer "can X access Y" with "no direct
+        binding found" and say that groups and parents were not checked. `truncated` means bindings are
         missing. To find who granted a binding and when, call list_changes with method SetIamPolicy.
         """
         report = _answer(

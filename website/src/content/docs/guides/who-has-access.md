@@ -28,5 +28,8 @@ members are not assessed, and the answer says so.
 ## Limits
 
 Bindings are direct: access through a group's members or inherited from a parent is not expanded.
+An empty answer for a member is therefore not proof that they have no access: they may reach the
+resource through a group they belong to, or through a binding on a folder or the organization
+above it. Effective access is planned for a later release.
 Who granted a binding, and when: `orbee changes --method SetIamPolicy`. The command exits with `3`
 when the bindings are cut at `--limit`.
