@@ -7,18 +7,20 @@ collection time, completeness) with every fact.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import cache
 from importlib.metadata import version
 from typing import Annotated, Any, Literal
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.apps import Apps, client_supports_apps
+from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
-from orbee import payloads
+from orbee import incident_app, payloads, render
 from orbee.core.access import AccessFilter
 from orbee.core.changes import AuditSource, ChangeFilter
 from orbee.core.errors import OrbeeError
@@ -59,7 +61,13 @@ Source = Annotated[
 
 def build_server(services: Callable[..., Services], clock: Callable[[], datetime]) -> MCPServer:
     """The Orbee MCP server over `services`: GCP adapters in production, fakes in tests."""
-    server = MCPServer(name="orbee", title="Orbee", version=version("orbee"), instructions=INSTRUCTIONS)
+    server = MCPServer(
+        name="orbee",
+        title="Orbee",
+        version=version("orbee"),
+        instructions=INSTRUCTIONS,
+        extensions=[_incident_app(services, clock)],
+    )
 
     @server.tool(annotations=_READ_ONLY, structured_output=True)
     def list_changes(
@@ -215,51 +223,6 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         return payloads.access(report)
 
     @server.tool(annotations=_READ_ONLY, structured_output=True)
-    def investigate_incident(
-        project: Annotated[str, Field(description="The project where it fails.")],
-        workload: Annotated[
-            str | None,
-            Field(description="Only this workload: a Cloud Run service or job, a Composer environment, a principal."),
-        ] = None,
-        since: Annotated[str, Field(description="How far back to look for failures: 30m, 24h, 7d.")] = "24h",
-        lookback: Annotated[
-            str, Field(description="How far before the start of the episode to look for changes.")
-        ] = "1h",
-        at: Annotated[
-            datetime | None,
-            Field(description="Investigate the episode at this time (ISO 8601, UTC) instead of the latest one."),
-        ] = None,
-        related_projects: Annotated[
-            list[str] | None,
-            Field(
-                description="Also read the changes of these projects: the Shared VPC host of the project, a project "
-                "of shared secrets or databases. The folders and organization above are always read."
-            ),
-        ] = None,
-    ) -> dict[str, Any]:
-        """One incident in one call: the failures of a project (or one workload) split into episodes,
-        the changes around the start of the latest episode (or the one at `at`), and the changes
-        ranked as leads, on a timeline. `episodes` lists the others: call again with `at` for one.
-
-        `episodes[].top_lead` is the best lead of every episode: read them all before saying that no
-        change preceded the failures; the latest episode is often a small aftershock of an earlier one.
-        Prefer it to list_failures + list_changes when asked what happened to a service. Leads follow
-        `lead_rule` and are hypotheses: report the strongest with its evidence_url and its reason,
-        never as a proven cause. `not_checked` lists what the answer does not cover: say it when no
-        strong lead is found, and suggest the related projects to read (Shared VPC host...). Find the
-        project and workload first with list_failures if unknown. A `possible` lead is not a strong one:
-        keep the strength the tool gives when you report it.
-        """
-        if at is not None and at.tzinfo is None:
-            at = at.replace(tzinfo=UTC)  # a time without offset is read as UTC, like every answer
-        report = _answer(
-            lambda: services().investigate_incident(
-                project, _since(since, clock), workload, parse_window(lookback), at, related_projects or ()
-            )
-        )
-        return payloads.incident(report)
-
-    @server.tool(annotations=_READ_ONLY, structured_output=True)
     def morning_brief(
         since: Window = "24h",
         team: Annotated[
@@ -281,6 +244,73 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         return payloads.brief(report, max_failures=max_failures)
 
     return server
+
+
+def _incident_app(services: Callable[..., Services], clock: Callable[[], datetime]) -> Apps:
+    """`investigate_incident` with its page: shown in the conversation by the MCP Apps hosts."""
+    apps = Apps()
+    apps.add_html_resource(
+        incident_app.VIEW_URI,
+        incident_app.VIEW_HTML,
+        name="incident",
+        title="Orbee incident",
+        description="The incident timeline, leads, failures and access, as rendered by Orbee.",
+    )
+
+    @apps.tool(resource_uri=incident_app.VIEW_URI, annotations=_READ_ONLY)
+    def investigate_incident(
+        project: Annotated[str, Field(description="The project where it fails.")],
+        workload: Annotated[
+            str | None,
+            Field(description="Only this workload: a Cloud Run service or job, a Composer environment, a principal."),
+        ] = None,
+        since: Annotated[str, Field(description="How far back to look for failures: 30m, 24h, 7d.")] = "24h",
+        lookback: Annotated[
+            str, Field(description="How far before the start of the episode to look for changes.")
+        ] = "1h",
+        at: Annotated[
+            datetime | None,
+            Field(description="Investigate the episode at this time (ISO 8601, UTC) instead of the latest one."),
+        ] = None,
+        related_projects: Annotated[
+            list[str] | None,
+            Field(
+                description="Also read the changes of these projects: the Shared VPC host of the project, a project "
+                "of shared secrets or databases. The folders and organization above are always read."
+            ),
+        ] = None,
+        ctx: Context | None = None,
+    ) -> CallToolResult:
+        """One incident in one call: the failures of a project (or one workload) split into episodes,
+        the changes around the start of the latest episode (or the one at `at`), and the changes
+        ranked as leads, on a timeline. `episodes` lists the others: call again with `at` for one.
+
+        `episodes[].top_lead` is the best lead of every episode: read them all before saying that no
+        change preceded the failures; the latest episode is often a small aftershock of an earlier one.
+        Prefer it to list_failures + list_changes when asked what happened to a service. Leads follow
+        `lead_rule` and are hypotheses: report the strongest with its evidence_url and its reason,
+        never as a proven cause. `not_checked` lists what the answer does not cover: say it when no
+        strong lead is found, and suggest the related projects to read (Shared VPC host...). Find the
+        project and workload first with list_failures if unknown. A `possible` lead is not a strong one:
+        keep the strength the tool gives when you report it.
+        """
+        if at is not None and at.tzinfo is None:
+            at = at.replace(tzinfo=UTC)  # a time without offset is read as UTC, like every answer
+        report = _answer(
+            lambda: services().investigate_incident(
+                project, _since(since, clock), workload, parse_window(lookback), at, related_projects or ()
+            )
+        )
+        payload = payloads.incident(report)
+        # The page goes to MCP Apps hosts only, in `_meta`: kept out of the model's context.
+        page = render.incident_html(report, version("orbee")) if ctx is not None and client_supports_apps(ctx) else None
+        return CallToolResult(
+            content=[TextContent(type="text", text=json.dumps(payload, indent=2))],
+            structured_content=payload,
+            _meta={incident_app.PAGE_META_KEY: page} if page is not None else None,
+        )
+
+    return apps
 
 
 def serve() -> None:

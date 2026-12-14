@@ -39,6 +39,10 @@ Returns `episodes` (each with `top_lead`), `leads` and a `timeline` for the deta
 for the failing Cloud Run services, `before` and `after` the start (requests per minute, 5xx, p95
 latency, instances), `errors_start` per the metrics and the steps closest to the start.
 
+An MCP App: the clients that render MCP Apps also show the incident page in the conversation
+(`ui://orbee/incident.html`). The page travels in the result's `_meta`, kept out of the model's
+context, and only to clients that advertise MCP Apps support.
+
 ## list_failures
 
 | Parameter | Default | |
