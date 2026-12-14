@@ -66,9 +66,7 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
       changes
 - [x] `--service` narrows the failures at the source: a busy product no longer hides another
 
-## Next
-
-### v0.7: the incident page in the agent's conversation
+### v0.7.0: the incident page in the agent's conversation
 
 - [x] `investigate_incident` as an MCP App: the incident page (timeline, leads, failures, access)
       shown in the conversation by the clients that render MCP Apps (Antigravity App, Claude
@@ -76,8 +74,8 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
       the others (Claude Code, the Antigravity CLI and IDE)
 - [x] The page rendered by Orbee as today, handed to a `ui://` template that only displays it: no
       chart logic in the browser, the same page as `orbee incident -o html`
-- [ ] In Antigravity, the full page in the side panel, the header and the timeline in the
-      conversation
+
+## Next
 
 ### v0.8: who can reach what, and where else to look
 
@@ -99,6 +97,8 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 
 ### Backlog
 
+- [ ] The incident page in the Antigravity side panel, the header and the timeline in the
+      conversation
 - [ ] Failures of more services: GKE (crash loops, OOM kills, nodes), Cloud SQL (errors,
       failovers, storage full), Pub/Sub (push errors, dead letters), load balancer 5xx, Cloud
       Scheduler, Workflows and Cloud Build runs
