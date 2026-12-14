@@ -61,9 +61,11 @@ known: it splits the failures into episodes and ranks the changes around each st
 
 ## Show an incident as a page
 
-No MCP tool returns the page: when the user wants an incident as a timeline, a chart or a file,
-and you can run shell commands, render it with the CLI, which uses the same settings and
-credentials as the server:
+Clients that render MCP Apps (Antigravity App, Claude Desktop and claude.ai, VS Code with
+GitHub Copilot) already show the incident page under the `investigate_incident` answer: point the
+user to it, do not render it again. Elsewhere (Claude Code, the Antigravity CLI and IDE), or when
+the user wants a file, and you can run shell commands, render it with the CLI, which uses the
+same settings and credentials as the server:
 
 ```bash
 orbee incident -p <project> --workload <svc> --since 7d --at <episode start, ISO 8601 UTC> -o html > <svc>-incident.html

@@ -70,11 +70,11 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 
 ### v0.7: the incident page in the agent's conversation
 
-- [ ] `investigate_incident` as an MCP App: the incident page (timeline, leads, failures, access)
+- [x] `investigate_incident` as an MCP App: the incident page (timeline, leads, failures, access)
       shown in the conversation by the clients that render MCP Apps (Antigravity App, Claude
       Desktop and claude.ai, VS Code with GitHub Copilot, Goose), the same plain-text answer for
       the others (Claude Code, the Antigravity CLI and IDE)
-- [ ] The page rendered by Orbee as today, handed to a `ui://` template that only displays it: no
+- [x] The page rendered by Orbee as today, handed to a `ui://` template that only displays it: no
       chart logic in the browser, the same page as `orbee incident -o html`
 - [ ] In Antigravity, the full page in the side panel, the header and the timeline in the
       conversation

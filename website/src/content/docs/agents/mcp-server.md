@@ -30,5 +30,8 @@ Run `uvx orbee mcp` as a stdio server with `ORBEE_PROJECT` and `ORBEE_PARENT` in
 The server reads its settings on the first tool call: a missing setting comes back as a tool
 error naming the variable.
 
+`investigate_incident` is an MCP App: Antigravity App, Claude Desktop and claude.ai, VS Code with GitHub Copilot, Goose show the incident page in
+the conversation; the other clients get the same answer without it.
+
 The tools are listed in [MCP tools](../../reference/mcp-tools/). With an agent that reads
 [Agent Skills](https://agentskills.io), add the [orbee skill](../skill/).

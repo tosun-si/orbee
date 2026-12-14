@@ -315,6 +315,11 @@ agy mcp add orbee -e ORBEE_PROJECT=my-platform-tools \
 The server uses your Application Default Credentials, and reads its settings on the first tool
 call: a missing setting comes back as a tool error naming the variable.
 
+`investigate_incident` is also an [MCP App](https://modelcontextprotocol.io/extensions/apps/overview):
+the clients that render MCP Apps (Antigravity App, Claude Desktop and claude.ai, VS Code with GitHub Copilot, Goose) show the incident page in the
+conversation, the same page as `orbee incident -o html`. The others (Claude Code, the Antigravity
+CLI and IDE) get the plain answer; the page is never put in the agent's context.
+
 ## Principles
 
 - **Read-only.** No write to your platform.

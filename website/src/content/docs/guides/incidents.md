@@ -79,6 +79,15 @@ metrics, the timeline shows the failures and the leads only.
 The page carries the same answer as the JSON: its sources, windows and collection time, and a
 **partial** badge with the reasons when the answer is.
 
+### In the agent's conversation
+
+The `investigate_incident` MCP tool is an [MCP App](https://modelcontextprotocol.io/extensions/apps/overview):
+in the clients that render MCP Apps (Antigravity App, Claude Desktop and claude.ai, VS Code with GitHub Copilot, Goose), the same page appears in the conversation, in the
+client's light or dark theme, with a full-screen button when the client has one. Orbee renders it;
+the view only displays it, and opens the evidence links through the client. The page goes to the
+view, not to the model: the agent reads the same JSON answer as in any other client. Claude Code
+and the Antigravity CLI and IDE show no MCP App: there, `orbee incident -o html` gives the page.
+
 ## When the start is uncertain
 
 Failures are read newest first, so a noisy outage fills the read limit with its last hours. Orbee
