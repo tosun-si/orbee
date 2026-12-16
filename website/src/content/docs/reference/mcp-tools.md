@@ -32,7 +32,7 @@ changes around the start of each ranked as leads, the access to the failing work
 | `since` | `24h` | how far back to look for failures |
 | `lookback` | `1h` | how far before the start of an episode to look for changes |
 | `at` | latest | the episode at this time (ISO 8601, UTC) |
-| `related_projects` | none | also read the changes of these projects: a Shared VPC host, shared secrets or databases |
+| `related_projects` | none | also read the changes of these projects: shared secrets or databases; the Shared VPC host is found and read on its own (`shared_vpc_host`) |
 
 Returns `episodes` (each with `top_lead`), `leads` and a `timeline` for the detailed episode,
 `lead_rule`, `access`, `changes_read_in`, `not_checked` and `start_uncertain`. `metrics` gives,

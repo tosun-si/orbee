@@ -84,7 +84,8 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 
 ### v0.9: where else to look
 
-- [ ] Related projects of an incident found without being named (Shared VPC host from Compute)
+- [x] Related projects of an incident found without being named: the Shared VPC host from Compute
+      Engine (`shared_vpc_host`), its changes read with the project's
 - [ ] The perimeters a project belongs to, their ingress and egress rules (Access Context Manager)
 
 ### v0.10: what runs for nothing, what costs more since a change

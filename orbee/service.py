@@ -49,6 +49,7 @@ from orbee.ports import (
     PermissionChecker,
     ProjectDirectory,
     RequestMetrics,
+    SharedVpcSource,
 )
 
 
@@ -356,6 +357,7 @@ def investigate_incident(
     related: Iterable[str] = (),
     directory: ProjectDirectory | None = None,
     metrics: RequestMetrics | None = None,
+    network: SharedVpcSource | None = None,
 ) -> IncidentReport:
     """One incident of `project` (or one workload): its failures, the changes from `lookback` before
     its start to shortly after, and the changes ranked as leads by a stated rule.
@@ -369,6 +371,9 @@ def investigate_incident(
     are read from `lookback` before its start to `lookback` after, in parallel with the changes;
     from the window's first failure when the start is uncertain. Like access, they are context:
     a service whose metrics cannot be read is reported, not raised.
+
+    With `network`, the Shared VPC host of the project is found and its changes read with the
+    project's: a firewall or route change there breaks the project without showing in its logs.
     """
     if failure_limit < 1:
         raise ValueError("failure_limit must be at least 1")
@@ -394,8 +399,8 @@ def investigate_incident(
         (since if failures.truncated_projects and index == 0 else item.start) - lookback
         for index, item in enumerate(episodes)
     ]
-    # Beyond the project: the folders and organization above it, and the projects named as related
-    # (a Shared VPC host, a project of shared secrets).
+    # Beyond the project: the folders and organization above it, its Shared VPC host, and the projects
+    # named as related (a project of shared secrets or databases).
     ancestors: list[str] = []
     ancestors_error = None
     if directory is not None:
@@ -403,7 +408,13 @@ def investigate_incident(
             ancestors = directory.ancestors(project)
         except SourceUnavailableError as exc:
             ancestors_error = str(exc)
-    others = [item for item in dict.fromkeys(related) if item != project]
+    host, host_error = None, None
+    if network is not None:
+        try:
+            host = network.host_project(project)
+        except SourceUnavailableError as exc:
+            host_error = str(exc)
+    others = [item for item in dict.fromkeys([*([host] if host else []), *related]) if item != project]
     picked = episodes.index(episode)
 
     def read(index: int, checked: bool) -> ChangesReport:
@@ -479,6 +490,9 @@ def investigate_incident(
         metrics=service_metrics,
         metrics_source=metrics.description if metrics is not None else None,
         metrics_errors=metrics_errors,
+        shared_vpc_source=network.description if network is not None else None,
+        shared_vpc_host=host,
+        shared_vpc_error=host_error,
     )
 
 

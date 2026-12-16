@@ -54,8 +54,9 @@ known: it splits the failures into episodes and ranks the changes around each st
   episode: it may have started earlier; give `start_between`, and narrow `since` or `workload` to find
   the real start. `failing_at_window_start: true`: it may predate the window; say so, widen `since`.
 - `changes_read_in` and `not_checked`: when no strong lead is found, say where Orbee looked and
-  what it did not check, and suggest `related_projects` (the Shared VPC host, a project of shared
-  secrets or databases) when the failure looks like network or database.
+  what it did not check, and suggest `related_projects` (a project of shared secrets or databases)
+  when the failure looks like a dependency. The Shared VPC host is found and read on its own:
+  `shared_vpc_host` names it; never ask for it in `related_projects`.
 - `access`: who can reach the failing workload; `allUsers` means customers saw the errors.
 - `metrics`: compare `before` and `after` (traffic, 5xx, p95, instances). An `errors_start` earlier
   than `first_failure` is the better start: read the changes before it (`at`, `lookback`).
@@ -118,7 +119,7 @@ Window 2026-11-24 23:12 → 2026-12-01 23:13 UTC, collected 23:13 UTC, 84 projec
 - keycloak (solis-dev, public): 162 × 503 from 11-27 22:20:52. Strong lead: UpdateService keycloak
   by ci@solis-dev, 18 s before the first 503 [change] [503]. A hypothesis to check, not a proven cause.
 - api (billing-prd, public): 7 000 × 500, ongoing. No lead in the project, its folders or the
-  organization; not checked: other projects (Shared VPC host?), metrics.
+  organization or its Shared VPC host; not checked: other projects (shared secrets?), metrics.
 ```
 
 ## When a tool fails

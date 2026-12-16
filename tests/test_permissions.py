@@ -40,6 +40,7 @@ class TestEvaluate:
             "cloudasset.assets.analyzeIamPolicy",
             "cloudasset.assets.searchAllIamPolicies",
             "cloudasset.assets.searchAllResources",
+            "compute.projects.get",
             "logging.logEntries.list",
             "monitoring.timeSeries.list",
             "resourcemanager.folders.get",
@@ -90,6 +91,7 @@ class TestGrantCommands:
             "roles/logging.viewer",
             "roles/monitoring.viewer",
             "roles/cloudasset.viewer",
+            "roles/compute.networkViewer",
         ]
         assert all(
             command.startswith("gcloud resource-manager folders add-iam-policy-binding 456") for command in commands

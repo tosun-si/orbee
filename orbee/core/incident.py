@@ -298,6 +298,12 @@ class IncidentReport:
     metrics_source: str | None = None
     metrics_errors: tuple[str, ...] = ()
     """Why the metrics of a service could not be read."""
+    shared_vpc_source: str | None = None
+    """Where the Shared VPC host was looked up; None when it was not."""
+    shared_vpc_host: str | None = None
+    """The Shared VPC host found for the project, its changes read too; None when there is none."""
+    shared_vpc_error: str | None = None
+    """Why the Shared VPC host could not be read."""
 
     @property
     def first_failure(self) -> datetime | None:

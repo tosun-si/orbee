@@ -19,6 +19,7 @@ from tests.conftest import (
     FakeFailureSource,
     FakeIamPolicySource,
     FakeProjectDirectory,
+    FakeSharedVpcSource,
     make_binding,
     make_event,
     make_run_failure,
@@ -311,6 +312,90 @@ class TestInvestigateIncident:
         assert report.changes_read_in == (PROJECT, "net-host", "folders/22", "organizations/123456789012")
         assert {lead.change.container for lead in report.leads} == {"organizations/123456789012", "projects/net-host"}
         assert all(lead.strength is LeadStrength.POSSIBLE for lead in report.leads)
+
+    def test_given_a_shared_vpc_service_project_when_investigating_then_reads_the_host_changes_too(self) -> None:
+        # given
+        host_change = replace(
+            _change(45, "projects/net-host", "v1.compute.firewalls.patch"), container="projects/net-host"
+        )
+        network = FakeSharedVpcSource(host="net-host")
+
+        # when
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=2),
+            failure_source=FakeFailureSource([make_run_failure(30, workload="checkout")]),
+            audit=FakeAuditEventSource([host_change]),
+            clock=_clock,
+            network=network,
+        )
+
+        # then
+        payload = payloads.incident(report)
+        assert network.asked == [PROJECT]
+        assert report.changes_read_in == (PROJECT, "net-host")
+        assert [lead.change.container for lead in report.leads] == ["projects/net-host"]
+        assert payload["shared_vpc_host"] == "net-host"
+        assert not any("Shared VPC" in gap for gap in payload["not_checked"])
+
+    def test_given_the_host_also_named_as_related_when_investigating_then_reads_it_once(self) -> None:
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=2),
+            failure_source=FakeFailureSource([make_run_failure(30, workload="checkout")]),
+            audit=FakeAuditEventSource(),
+            clock=_clock,
+            related=["net-host", "secrets"],
+            network=FakeSharedVpcSource(host="net-host"),
+        )
+
+        assert report.changes_read_in == (PROJECT, "net-host", "secrets")
+
+    def test_given_a_project_without_shared_vpc_when_investigating_then_reads_only_the_project(self) -> None:
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=2),
+            failure_source=FakeFailureSource([make_run_failure(30, workload="checkout")]),
+            audit=FakeAuditEventSource(),
+            clock=_clock,
+            network=FakeSharedVpcSource(),
+        )
+
+        payload = payloads.incident(report)
+        assert (report.changes_read_in, payload["shared_vpc_host"]) == ((PROJECT,), None)
+        assert not any("Shared VPC" in gap for gap in payload["not_checked"])
+
+    def test_given_an_unreadable_shared_vpc_host_when_investigating_then_says_so_in_what_was_not_checked(
+        self,
+    ) -> None:
+        report = service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=2),
+            failure_source=FakeFailureSource([make_run_failure(30, workload="checkout")]),
+            audit=FakeAuditEventSource(),
+            clock=_clock,
+            network=FakeSharedVpcSource(error="you need compute.projects.get"),
+        )
+
+        assert report.changes_read_in == (PROJECT,)
+        assert any(
+            "Shared VPC host" in gap and "compute.projects.get" in gap
+            for gap in payloads.incident(report)["not_checked"]
+        )
+
+    def test_given_no_failure_when_investigating_then_does_not_look_up_the_shared_vpc_host(self) -> None:
+        network = FakeSharedVpcSource(host="net-host")
+
+        service.investigate_incident(
+            PROJECT,
+            NOW - timedelta(hours=1),
+            failure_source=FakeFailureSource(),
+            audit=FakeAuditEventSource(),
+            clock=_clock,
+            network=network,
+        )
+
+        assert network.asked == []
 
     def test_given_unreadable_folders_when_investigating_then_says_so_in_what_was_not_checked(self) -> None:
         report = service.investigate_incident(

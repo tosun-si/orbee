@@ -95,6 +95,7 @@ locals {
     "cloudasset.assets.analyzeIamPolicy",
     "cloudasset.assets.searchAllIamPolicies",
     "cloudasset.assets.searchAllResources",
+    "compute.projects.get",
     "logging.logEntries.list",
     "monitoring.timeSeries.list",
     "resourcemanager.folders.get",
@@ -105,7 +106,7 @@ locals {
   use_custom_role      = var.parent_reader_access == "custom_role"
   parent_reader_roles = {
     custom_role      = ["organizations/${coalesce(local.role_organization_id, "unset")}/roles/${var.custom_role_id}"]
-    predefined_roles = ["roles/browser", "roles/logging.viewer", "roles/monitoring.viewer", "roles/cloudasset.viewer"]
+    predefined_roles = ["roles/browser", "roles/logging.viewer", "roles/monitoring.viewer", "roles/cloudasset.viewer", "roles/compute.networkViewer"]
     none             = []
   }[var.parent_reader_access]
 
@@ -123,7 +124,7 @@ resource "google_organization_iam_custom_role" "reader" {
   org_id      = local.role_organization_id
   role_id     = var.custom_role_id
   title       = "Orbee Reader"
-  description = "Read-only: list the projects and folders, read their log entries, metrics and IAM policies."
+  description = "Read-only: list the projects and folders, read their logs, metrics, IAM policies and Shared VPC host."
   permissions = local.reader_permissions
   stage       = "GA"
 

@@ -13,12 +13,15 @@ from enum import StrEnum
 
 CUSTOM_ROLE_ID = "orbeeReader"
 CUSTOM_ROLE_TITLE = "Orbee Reader"
-CUSTOM_ROLE_DESCRIPTION = "Read-only: list the projects and folders, read their log entries, metrics and IAM policies."
+CUSTOM_ROLE_DESCRIPTION = (
+    "Read-only: list the projects and folders, read their logs, metrics, IAM policies and Shared VPC host."
+)
 
 READER_PERMISSIONS = (
     "cloudasset.assets.analyzeIamPolicy",
     "cloudasset.assets.searchAllIamPolicies",
     "cloudasset.assets.searchAllResources",
+    "compute.projects.get",
     "logging.logEntries.list",
     "monitoring.timeSeries.list",
     "resourcemanager.folders.get",
@@ -31,6 +34,7 @@ READER_PERMISSIONS = (
 `monitoring.timeSeries.list` counts the 5xx of the Cloud Run services, exact where the logs are cut.
 `cloudasset.assets.searchAllIamPolicies` lists the IAM bindings of everything below the parent;
 with `analyzeIamPolicy` and `searchAllResources`, Policy Analyzer answers "can X reach Y" (`orbee can`).
+`compute.projects.get` finds the Shared VPC host of a project in incident, whose changes are read too.
 """
 
 
@@ -59,9 +63,15 @@ REQUIREMENTS = {
     Target.PARENT: Requirement(
         Target.PARENT,
         READER_PERMISSIONS,
-        ("roles/browser", "roles/logging.viewer", "roles/monitoring.viewer", "roles/cloudasset.viewer"),
-        ("access", "brief", "can", "changes", "coverage", "failures"),
-        "list the projects under the parent, read their logs, metrics and IAM policies",
+        (
+            "roles/browser",
+            "roles/logging.viewer",
+            "roles/monitoring.viewer",
+            "roles/cloudasset.viewer",
+            "roles/compute.networkViewer",
+        ),
+        ("access", "brief", "can", "changes", "coverage", "failures", "incident"),
+        "list the projects under the parent, read their logs, metrics, IAM policies and Shared VPC host",
     ),
     Target.PROJECT: Requirement(
         Target.PROJECT,

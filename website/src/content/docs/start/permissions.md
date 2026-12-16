@@ -1,6 +1,6 @@
 ---
 title: Permissions
-description: The five read permissions Orbee needs, the Orbee Reader role, and how to grant it.
+description: The read permissions Orbee needs, the Orbee Reader role, and how to grant it.
 ---
 
 Every permission Orbee needs is a read. The list is the contract, short enough for a security team
@@ -14,6 +14,7 @@ to review:
 | `monitoring.timeSeries.list` | count the 5xx of the Cloud Run services, exact where the logs are cut |
 | `cloudasset.assets.searchAllIamPolicies` | list the IAM bindings of everything under the parent |
 | `cloudasset.assets.analyzeIamPolicy`, `cloudasset.assets.searchAllResources` | answer "can X reach Y" through groups and parents, with Policy Analyzer (`orbee can`) |
+| `compute.projects.get` | find the Shared VPC host of a project in incident, to read its changes too |
 
 Granted on the organization or a folder, they are inherited by every project below it. Reading
 every project's logs is the sensitive part: grant it on a folder, or project by project, when the
@@ -21,7 +22,7 @@ whole organization is too wide.
 
 ## The Orbee Reader role
 
-The five permissions make one custom role, **Orbee Reader**. Two ways to create and grant it:
+These permissions make one custom role, **Orbee Reader**. Two ways to create and grant it:
 
 - `orbee doctor --member group:platform-team@example.com` prints the `gcloud` commands;
 - the [`org-setup`](https://github.com/tosun-si/orbee/tree/main/terraform/modules/org-setup)

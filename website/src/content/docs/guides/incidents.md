@@ -6,7 +6,7 @@ description: orbee incident — failures split into episodes, the changes before
 ```bash
 orbee incident -p my-project --workload checkout --since 7d
 orbee incident -p my-project --workload checkout --since 7d --at 2026-11-27T22:30
-orbee incident -p my-project --since 3d --related net-host-project
+orbee incident -p my-project --since 3d --related shared-secrets-project
 orbee incident -p my-project --workload checkout -o html > incident.html   # the timeline, as a page
 ```
 
@@ -38,10 +38,13 @@ failures link to theirs.
 ## Where changes are read
 
 Besides the project, Orbee reads the changes of the folders and organization above it (an
-organization IAM binding, a policy) and of the projects passed with `--related`: a Shared VPC host,
-a project of shared secrets or databases. A change there is possible when it is cross-cutting,
-unlikely otherwise. The answer lists where it read, and what it did not check: other projects,
-CPU and memory.
+organization IAM binding, a policy), of its Shared VPC host and of the projects passed with
+`--related`: a project of shared secrets or databases. The Shared VPC host is found on its own,
+from Compute Engine (`projects.getXpnHost`, permission `compute.projects.get`): a firewall rule, a
+route or a subnet changed there breaks the service projects without showing in their logs. A
+change there is possible when it is cross-cutting, unlikely otherwise. The answer lists where it
+read (`changes_read_in`, `shared_vpc_host`), and what it did not check: other projects, CPU and
+memory. When the host cannot be read, the answer says why instead of reading less in silence.
 
 ## Metrics around the start
 

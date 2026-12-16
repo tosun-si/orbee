@@ -280,7 +280,15 @@ def access_check(check: AccessCheck) -> dict[str, Any]:
 
 def _not_checked(report: IncidentReport) -> list[str]:
     """What the incident answer does not cover, given where the changes were read."""
-    gaps = ["changes in projects not named in related_projects: a Shared VPC host, shared secrets or databases"]
+    if report.shared_vpc_source is None:
+        gaps = ["changes in projects not named in related_projects: a Shared VPC host, shared secrets or databases"]
+    elif report.shared_vpc_error is not None:
+        gaps = [
+            f"changes in the Shared VPC host of the project ({report.shared_vpc_error}), and in projects not "
+            "named in related_projects: shared secrets or databases"
+        ]
+    else:
+        gaps = ["changes in projects not named in related_projects: shared secrets or databases"]
     if report.ancestors_error is not None:
         gaps.append(f"changes on the folders and organization above the project ({report.ancestors_error})")
     if report.metrics_source is None:
@@ -434,6 +442,7 @@ def incident(
         ],
         "access_error": report.access_error,
         "changes_read_in": list(report.changes_read_in),
+        "shared_vpc_host": report.shared_vpc_host,
         "not_checked": _not_checked(report),
         "metrics": _incident_metrics(report, max_points),
     }

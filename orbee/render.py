@@ -484,6 +484,8 @@ def incident_table(report: IncidentReport, console: Console) -> None:
         )
     if report.changes_read_in:
         console.print(f"[dim]Changes read in: {escape(', '.join(report.changes_read_in))}[/]")
+    if report.shared_vpc_host is not None:
+        console.print(f"[dim]Shared VPC host: {escape(report.shared_vpc_host)}, found by {report.shared_vpc_source}[/]")
     for gap in payloads._not_checked(report):
         console.print(f"[dim]Not checked: {escape(gap)}[/]")
 

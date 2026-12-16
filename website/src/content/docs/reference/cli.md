@@ -27,7 +27,7 @@ What failed, what changed just before, and which changes are leads, on one timel
 | `--since` | `24h` | how far back to look for failures |
 | `--lookback` | `1h` | how far before the start of an episode to look for changes |
 | `--at` | latest | investigate the episode at this time (UTC) |
-| `--related` | none | also read the changes of this project (repeatable): a Shared VPC host, shared secrets |
+| `--related` | none | also read the changes of this project (repeatable): shared secrets or databases; the Shared VPC host is found and read on its own |
 
 ## orbee failures
 

@@ -309,8 +309,9 @@ def _incident_app(services: Callable[..., Services], clock: Callable[[], datetim
         related_projects: Annotated[
             list[str] | None,
             Field(
-                description="Also read the changes of these projects: the Shared VPC host of the project, a project "
-                "of shared secrets or databases. The folders and organization above are always read."
+                description="Also read the changes of these projects: a project of shared secrets or databases. The "
+                "Shared VPC host of the project is found and read on its own (shared_vpc_host), and the folders "
+                "and organization above are always read."
             ),
         ] = None,
         ctx: Context | None = None,
@@ -324,7 +325,7 @@ def _incident_app(services: Callable[..., Services], clock: Callable[[], datetim
         Prefer it to list_failures + list_changes when asked what happened to a service. Leads follow
         `lead_rule` and are hypotheses: report the strongest with its evidence_url and its reason,
         never as a proven cause. `not_checked` lists what the answer does not cover: say it when no
-        strong lead is found, and suggest the related projects to read (Shared VPC host...). Find the
+        strong lead is found, and suggest the related projects to read (shared secrets...). Find the
         project and workload first with list_failures if unknown. A `possible` lead is not a strong one:
         keep the strength the tool gives when you report it.
         """

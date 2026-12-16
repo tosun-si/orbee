@@ -313,3 +313,18 @@ def make_binding(member: str, role: str = "roles/viewer", project: str | None = 
         role=role,
         member=member,
     )
+
+
+class FakeSharedVpcSource:
+    description = "fake shared vpc"
+
+    def __init__(self, host: str | None = None, error: str | None = None) -> None:
+        self._host = host
+        self._error = error
+        self.asked: list[str] = []
+
+    def host_project(self, project: str) -> str | None:
+        self.asked.append(project)
+        if self._error:
+            raise SourceUnavailableError(self._error)
+        return self._host
