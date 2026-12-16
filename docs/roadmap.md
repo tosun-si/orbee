@@ -75,16 +75,19 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 - [x] The page rendered by Orbee as today, handed to a `ui://` template that only displays it: no
       chart logic in the browser, the same page as `orbee incident -o html`
 
-## Next
-
-### v0.8: who can reach what, and where else to look
+### v0.8.0: who can reach what, through groups and parents
 
 - [x] Inherited bindings and nested groups expanded (Policy Analyzer): "can X access Y", through
       which group or parent (`orbee can`, `check_access`)
+
+## Next
+
+### v0.9: where else to look
+
 - [ ] Related projects of an incident found without being named (Shared VPC host from Compute)
 - [ ] The perimeters a project belongs to, their ingress and egress rules (Access Context Manager)
 
-### v0.9: what runs for nothing, what costs more since a change
+### v0.10: what runs for nothing, what costs more since a change
 
 - [ ] Idle and oversized resources across the organization from the Recommender API (VMs, disks,
       IP addresses, machine types, Cloud SQL, unattended projects), with Google's estimated
