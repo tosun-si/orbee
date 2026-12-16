@@ -13,6 +13,7 @@ to review:
 | `logging.logEntries.list` | read audit and workload logs |
 | `monitoring.timeSeries.list` | count the 5xx of the Cloud Run services, exact where the logs are cut |
 | `cloudasset.assets.searchAllIamPolicies` | list the IAM bindings of everything under the parent |
+| `cloudasset.assets.analyzeIamPolicy`, `cloudasset.assets.searchAllResources` | answer "can X reach Y" through groups and parents, with Policy Analyzer (`orbee can`) |
 
 Granted on the organization or a folder, they are inherited by every project below it. Reading
 every project's logs is the sensitive part: grant it on a folder, or project by project, when the

@@ -16,6 +16,7 @@ from orbee.core.changes import AuditSource
 from orbee.core.permissions import READER_PERMISSIONS
 from orbee.wiring import Services, load_ownership, utc_now
 from tests.conftest import (
+    FakeAccessAnalyzer,
     FakeAuditEventSource,
     FakeFailureSource,
     FakeIamPolicySource,
@@ -36,6 +37,7 @@ def _fake_services(
     checker: FakePermissionChecker | None = None,
     audit_source: AuditSource | None = None,
     iam: FakeIamPolicySource | None = None,
+    analyzer: FakeAccessAnalyzer | None = None,
 ) -> Services:
     audit, failures = source or FakeAuditEventSource(), failure_source or FakeFailureSource()
     parent = PARENT if directory else None
@@ -59,6 +61,9 @@ def _fake_services(
         ),
         list_access=lambda match, limit, risky_only: service.list_access(
             PARENT, match, limit, risky_only, source=iam or FakeIamPolicySource(), clock=utc_now
+        ),
+        check_access=lambda principal, resource, permissions=(): service.check_access(
+            PARENT, principal, resource, permissions, analyzer=analyzer or FakeAccessAnalyzer(), clock=utc_now
         ),
         investigate_incident=lambda project, since, workload=None, lookback=timedelta(hours=1), at=None, related=(): (
             service.investigate_incident(

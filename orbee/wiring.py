@@ -17,6 +17,7 @@ from orbee.core.access import AccessFilter, AccessReport
 from orbee.core.brief import Brief, Ownership, parse_ownership
 from orbee.core.changes import ACTIVITY_TABLE, AuditSource, ChangesReport
 from orbee.core.coverage import CoverageReport
+from orbee.core.effective_access import AccessCheck
 from orbee.core.errors import ConfigurationError
 from orbee.core.failures import FailureFilter, FailuresReport
 from orbee.core.incident import IncidentReport
@@ -39,6 +40,8 @@ class Services:
     coverage: Callable[[datetime], CoverageReport]
     doctor: Callable[[Iterable[str]], DoctorReport]
     list_access: Callable[[AccessFilter, int, bool], AccessReport]
+    check_access: Callable[..., AccessCheck]
+    """(principal, resource, permissions=())"""
     investigate_incident: Callable[..., IncidentReport]
     """(project, since, workload=None, lookback=timedelta(hours=1), at=None, related=())"""
     brief: Callable[..., Brief]
@@ -162,15 +165,19 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
         )
 
     @cache
-    def iam_policy_source():
+    def asset_client():
         from google.cloud import asset_v1
 
-        from orbee.adapters.cloud_asset import CloudAssetIamPolicySource
-
         # Cloud Asset needs a quota project with its API on: user credentials have none by default.
-        client = asset_v1.AssetServiceClient(
+        return asset_v1.AssetServiceClient(
             credentials=credentials(), client_options={"quota_project_id": settings.project}
         )
+
+    @cache
+    def iam_policy_source():
+        from orbee.adapters.cloud_asset import CloudAssetIamPolicySource
+
+        client = asset_client()
 
         def projects() -> list[tuple[str, str]]:
             return [
@@ -184,6 +191,12 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
             return organizations_client().get_organization(name=parent).display_name
 
         return CloudAssetIamPolicySource(client.search_all_iam_policies, projects, organization_domain)
+
+    @cache
+    def access_analyzer():
+        from orbee.adapters.policy_analyzer import PolicyAnalyzerAccessSource
+
+        return PolicyAnalyzerAccessSource(asset_client().analyze_iam_policy)
 
     parent = parse_parent(settings.parent) if settings.parent else None
     internal_domains = [domain.strip() for domain in (settings.internal_domains or "").split(",") if domain.strip()]
@@ -245,6 +258,14 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
             source=iam_policy_source(),
             clock=utc_now,
             internal_domains=internal_domains,
+        ),
+        check_access=lambda principal, resource, permissions=(): service.check_access(
+            required_parent(),
+            principal,
+            resource,
+            permissions,
+            analyzer=access_analyzer(),
+            clock=utc_now,
         ),
         investigate_incident=lambda project, since, workload=None, lookback=timedelta(hours=1), at=None, related=(): (
             service.investigate_incident(

@@ -27,7 +27,12 @@ def entry_url(project_id: str, log_entry_id: str, timestamp: datetime) -> str:
 
 def iam_page_url(binding: Binding) -> str | None:
     """IAM page of the project, folder or organization a binding is on; None for other resources."""
-    _, _, path = binding.resource.partition("//cloudresourcemanager.googleapis.com/")
+    return resource_iam_page_url(binding.resource)
+
+
+def resource_iam_page_url(resource: str) -> str | None:
+    """IAM page of a project, folder or organization, from its full resource name; None for others."""
+    _, _, path = resource.partition("//cloudresourcemanager.googleapis.com/")
     kind, _, number = path.partition("/")
     query = {"projects": "project", "folders": "folder", "organizations": "organizationId"}.get(kind)
     if query is None or not number or "/" in number:

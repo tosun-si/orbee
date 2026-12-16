@@ -37,7 +37,9 @@ class TestEvaluate:
         # then
         assert check.status is CheckStatus.MISSING
         assert check.missing == (
+            "cloudasset.assets.analyzeIamPolicy",
             "cloudasset.assets.searchAllIamPolicies",
+            "cloudasset.assets.searchAllResources",
             "logging.logEntries.list",
             "monitoring.timeSeries.list",
             "resourcemanager.folders.get",

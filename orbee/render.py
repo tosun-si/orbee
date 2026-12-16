@@ -14,6 +14,7 @@ from orbee.core.access import AccessReport
 from orbee.core.brief import Brief
 from orbee.core.changes import ChangesReport
 from orbee.core.coverage import CoverageReport
+from orbee.core.effective_access import LIMITS, AccessCheck, Verdict, answer, short_resource
 from orbee.core.failures import FailuresReport, UnreachableProject
 from orbee.core.incident import IncidentReport, LeadStrength, MetricsAtStart
 from orbee.core.permissions import CheckStatus, DoctorReport, grant_commands
@@ -302,6 +303,50 @@ def access_table(report: AccessReport, console: Console) -> None:
 
 def access_json(report: AccessReport) -> str:
     return json.dumps(payloads.access(report), indent=2)
+
+
+_VERDICT_STYLE = {
+    Verdict.GRANTED: "bold green",
+    Verdict.CONDITIONAL: "yellow",
+    Verdict.NO_PATH_FOUND: "bold",
+    Verdict.UNKNOWN: "bold yellow",
+}
+
+
+def access_check_table(check: AccessCheck, console: Console) -> None:
+    console.print(f"[bold]Scope[/]     {escape(check.scope)}")
+    console.print(f"[bold]Source[/]    {escape(check.source)}")
+    console.print(f"[bold]Collected[/] {_fmt(check.collected_at)} UTC")
+    asked = f"{check.principal} → {short_resource(check.resource)}"
+    if check.permissions:
+        asked += f" ({', '.join(check.permissions)})"
+    console.print(f"[bold]Question[/]  {escape(asked)}")
+    console.print()
+    style = _VERDICT_STYLE[check.verdict]
+    console.print(f"[{style}]{escape(str(check.verdict).replace('_', ' ').capitalize())}[/]  {escape(answer(check))}")
+
+    if check.paths:
+        table = Table()
+        for column in ("Role", "Granted on", "Through", "Condition"):
+            table.add_column(column, overflow="fold")
+        for path in check.paths:
+            granted_on = escape(short_resource(path.granted_on)) + (
+                " [dim](inherited)[/]" if check.is_inherited(path) else ""
+            )
+            through = " → ".join(path.via_groups) or (path.member if path.member != check.principal else "direct")
+            condition = ""
+            if path.condition:
+                met = {True: "met", False: "not met", None: "depends on the request"}[path.condition_met]
+                condition = f"{escape(path.condition)} [dim]({met})[/]"
+            table.add_row(escape(path.role), granted_on, escape(through), condition)
+        console.print(table)
+    for gap in check.analysis.gaps:
+        console.print(f"[yellow]Not seen[/]: {escape(gap)}")
+    console.print("[dim]Not checked: " + escape("; ".join(LIMITS)) + ".[/]")
+
+
+def access_check_json(check: AccessCheck) -> str:
+    return json.dumps(payloads.access_check(check), indent=2)
 
 
 _LEAD_STYLE = {
