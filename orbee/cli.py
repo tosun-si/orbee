@@ -300,7 +300,10 @@ def incident(
     ] = None,
     related: Annotated[
         list[str] | None,
-        typer.Option(help="Also read the changes of this project (repeatable): a Shared VPC host, shared secrets."),
+        typer.Option(
+            help="Also read the changes of this project (repeatable): shared secrets or databases. "
+            "The Shared VPC host is found and read on its own."
+        ),
     ] = None,
     output: Annotated[
         IncidentOutput,

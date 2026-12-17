@@ -171,7 +171,7 @@ With `--team`, only its projects are read.
 orbee incident -p solis-dev --workload checkout --since 24h   # the latest episode, its leads, who can reach it
 orbee incident -p solis-dev --since 7d --at 2026-11-27T22:30  # the episode at that time
 orbee incident -p solis-dev -o json                            # every episode with its top lead
-orbee incident -p solis-dev --related net-host --since 3d      # also the Shared VPC host's changes
+orbee incident -p solis-dev --related secrets --since 3d       # also a project of shared secrets
 orbee incident -p solis-dev --workload checkout -o html > incident.html  # the timeline, as a page
 ```
 
@@ -184,8 +184,9 @@ start of an episode becomes a lead, ranked by a rule anyone can check:
   dependency), or changes access, a secret, the network, a database or an API of the project;
 - **excluded**: after the first failure, so it cannot have started it (a fix, a rollback).
 
-Besides the project, the changes of the folders and organization above it are read, and those of
-the projects named with `--related` (a Shared VPC host, a project of shared secrets): a change
+Besides the project, the changes of the folders and organization above it are read, those of its
+Shared VPC host, found by Orbee (Compute Engine), and those of the projects named with `--related`
+(a project of shared secrets or databases): a change
 there is possible when it is cross-cutting (network, IAM, secret, database, API, a VPC Service
 Controls perimeter), unlikely
 otherwise. Leads are hypotheses, never causes. For the failing Cloud Run services, the metrics
@@ -267,14 +268,14 @@ Every permission Orbee needs is a read. The list is the contract, short enough t
 
 | Where | Permissions | For | Predefined alternative |
 |---|---|---|---|
-| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list`, `monitoring.timeSeries.list`, `cloudasset.assets.searchAllIamPolicies`, `cloudasset.assets.searchAllResources`, `cloudasset.assets.analyzeIamPolicy` | `access`, `brief`, `can`, `changes`, `coverage`, `failures` | `roles/browser` + `roles/logging.viewer` + `roles/monitoring.viewer` + `roles/cloudasset.viewer` |
+| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list`, `monitoring.timeSeries.list`, `cloudasset.assets.searchAllIamPolicies`, `cloudasset.assets.searchAllResources`, `cloudasset.assets.analyzeIamPolicy`, `compute.projects.get` | `access`, `brief`, `can`, `changes`, `coverage`, `failures`, `incident` | `roles/browser` + `roles/logging.viewer` + `roles/monitoring.viewer` + `roles/cloudasset.viewer` + `roles/compute.networkViewer` |
 | Each project, without a parent | `resourcemanager.projects.get`, `logging.logEntries.list`, `monitoring.timeSeries.list` | `changes -p`, `failures -p` | `roles/logging.viewer` + `roles/monitoring.viewer` |
 | Project hosting the dataset (BigQuery source only) | `bigquery.jobs.create` | `changes`, `coverage` | `roles/bigquery.jobUser` |
 | Audit dataset (BigQuery source only) | `bigquery.tables.get`, `bigquery.tables.getData` | `changes`, `coverage` | `roles/bigquery.dataViewer` |
 
 With the default Cloud Logging source, the first line is all Orbee needs. `bigquery.jobs.create`
 runs queries; without `bigquery.tables.create` or `updateData` it cannot write a table. The
-`org-setup` module creates the five permissions of the first line as the **Orbee Reader**
+`org-setup` module creates the permissions of the first line as the **Orbee Reader**
 custom role (`parent_reader_access = "custom_role"`, the default), or grants the predefined roles
 (`"predefined_roles"`), or nothing (`"none"`) when access is granted project by project. Reading
 every project's logs is the sensitive part: grant it on a folder, or project by project, when the

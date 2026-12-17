@@ -165,6 +165,19 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
         )
 
     @cache
+    def shared_vpc_source():
+        from google.auth.transport.requests import AuthorizedSession
+
+        from orbee.adapters.compute import ComputeSharedVpcSource
+
+        # No quota project: the call is billed to the project asked, where Compute is on when it can
+        # be a service project, not to ORBEE_PROJECT, which may not have the Compute API.
+        found = credentials()
+        if getattr(found, "quota_project_id", None):
+            found = found.with_quota_project(None)
+        return ComputeSharedVpcSource(AuthorizedSession(found).get)
+
+    @cache
     def asset_client():
         from google.cloud import asset_v1
 
@@ -283,6 +296,7 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
                 parent=parent,
                 logs=None if on_bigquery else failure_source(),
                 metrics=request_metrics(),
+                network=shared_vpc_source(),
             )
         ),
         brief=lambda since, team=None, owners=None: service.brief(

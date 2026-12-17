@@ -131,6 +131,20 @@ class ProjectDirectory(Protocol):
         ...
 
 
+class SharedVpcSource(Protocol):
+    """Where a project's network lives: the Shared VPC host it is attached to."""
+
+    @property
+    def description(self) -> str:
+        """Where the answer comes from, stated with it."""
+        ...
+
+    def host_project(self, project: str) -> str | None:
+        """The host project of `project`, None when it is not a Shared VPC service project;
+        raises SourceUnavailableError when it cannot be read."""
+        ...
+
+
 class PermissionChecker(Protocol):
     """Tells which permissions the caller holds on a resource (testIamPermissions). Read-only."""
 
