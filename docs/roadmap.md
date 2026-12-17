@@ -80,13 +80,12 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 - [x] Inherited bindings and nested groups expanded (Policy Analyzer): "can X access Y", through
       which group or parent (`orbee can`, `check_access`)
 
-## Next
-
-### v0.9: where else to look
+### v0.9.0: where else to look
 
 - [x] Related projects of an incident found without being named: the Shared VPC host from Compute
       Engine (`shared_vpc_host`), its changes read with the project's
-- [ ] The perimeters a project belongs to, their ingress and egress rules (Access Context Manager)
+
+## Next
 
 ### v0.10: what runs for nothing, what costs more since a change
 
@@ -101,6 +100,7 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 
 ### Backlog
 
+- [ ] The perimeters a project belongs to, their ingress and egress rules (Access Context Manager)
 - [ ] The incident page in the Antigravity side panel, the header and the timeline in the
       conversation
 - [ ] Failures of more services: GKE (crash loops, OOM kills, nodes), Cloud SQL (errors,

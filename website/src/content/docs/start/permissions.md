@@ -30,7 +30,7 @@ These permissions make one custom role, **Orbee Reader**. Two ways to create and
 
 ```hcl
 module "orbee" {
-  source = "git::https://github.com/tosun-si/orbee.git//terraform/modules/org-setup?ref=v0.8.0"
+  source = "git::https://github.com/tosun-si/orbee.git//terraform/modules/org-setup?ref=v0.9.0"
 
   project_id     = "my-platform-tools"
   parent_type    = "organization"
