@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from orbee.core.access import AccessFilter, Binding
+from orbee.core.bigquery_costs import RegionUsage
 from orbee.core.changes import NO_FILTER, ChangeEvent, ChangeFilter
 from orbee.core.coverage import ProjectRef
 from orbee.core.effective_access import AccessAnalysis
@@ -193,4 +194,31 @@ class AccessAnalyzer(Protocol):
         `resource`, directly, through a group or from a parent. One call is one analysis: the source can be
         rate-limited per day. Raises SourceUnavailableError when it cannot answer, the quota included.
         """
+        ...
+
+
+class BigQueryJobsSource(Protocol):
+    """The query jobs of the organization, one region at a time."""
+
+    @property
+    def description(self) -> str:
+        """Where the answer comes from, stated with it."""
+        ...
+
+    def usage(self, region: str, since: datetime, until: datetime, folder: int | None, top: int) -> RegionUsage:
+        """The jobs, bytes billed and slot time per project and principal, and the `top` costliest jobs;
+        only the jobs under `folder` when given."""
+        ...
+
+
+class DatasetLocations(Protocol):
+    """Where the organization keeps BigQuery data: the regions worth reading."""
+
+    @property
+    def description(self) -> str:
+        """Where the answer comes from, stated with it."""
+        ...
+
+    def locations(self, parent: str) -> list[str]:
+        """The locations of the BigQuery datasets under `parent`: `EU`, `europe-west1`..."""
         ...

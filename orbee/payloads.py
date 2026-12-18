@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from orbee.core.access import AccessReport
+from orbee.core.bigquery_costs import PRICE_NOTE, BigQueryCostReport, CostlyJob, Usage
 from orbee.core.brief import Brief, TeamBrief
 from orbee.core.changes import ChangeEvent, ChangesReport
 from orbee.core.coverage import CoverageReport
@@ -560,4 +561,51 @@ def _team_brief(
             }
             for group in groups[:max_sensitive]
         ],
+    }
+
+
+def bigquery_costs(report: BigQueryCostReport) -> dict[str, Any]:
+    return {
+        "source": report.source,
+        "scope": report.scope,
+        "window": {"since": report.since.isoformat(), "until": report.until.isoformat()},
+        "collected_at": report.collected_at.isoformat(),
+        "regions": list(report.regions),
+        "regions_from": report.regions_from,
+        "complete": report.complete,
+        "total": _usage_json(report.total),
+        "projects": [_usage_json(usage) for usage in report.projects],
+        "principals": [_usage_json(usage) for usage in report.principals],
+        "jobs": [_costly_job_json(job) for job in report.jobs],
+        "region_errors": list(report.region_errors),
+        "regions_error": report.regions_error,
+        "groups_cut": report.groups_cut,
+        "price_note": PRICE_NOTE,
+        "not_checked": list(report.not_checked),
+    }
+
+
+def _usage_json(usage: Usage) -> dict[str, Any]:
+    return {
+        "name": usage.name,
+        "jobs": usage.jobs,
+        "bytes_billed": usage.bytes_billed,
+        "estimated_usd": usage.estimated_usd,
+        "slot_hours": round(usage.slot_hours, 2),
+    }
+
+
+def _costly_job_json(job: CostlyJob) -> dict[str, Any]:
+    return {
+        "project": job.project,
+        "job_id": job.job_id,
+        "region": job.region,
+        "principal": job.principal,
+        "created": job.created.isoformat(),
+        "statement_type": job.statement_type,
+        "bytes_billed": job.bytes_billed,
+        "estimated_usd": job.estimated_usd,
+        "slot_hours": round(job.slot_hours, 2),
+        "reservation": job.reservation,
+        "console_url": job.console_url,
     }

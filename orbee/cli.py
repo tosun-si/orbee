@@ -362,6 +362,37 @@ def brief(
         raise typer.Exit(code=PARTIAL_EXIT_CODE)
 
 
+@app.command("bigquery-costs")
+def bigquery_costs(
+    since: Annotated[str, typer.Option(help="Look-back window, up to 180 days: 24h, 7d, 30d.")] = "30d",
+    top: Annotated[int, typer.Option(min=1, max=100, help="Projects, principals and jobs listed.")] = 10,
+    region: Annotated[
+        list[str] | None,
+        typer.Option(
+            help="Read this region (repeatable): eu, us, europe-west1. Default: the dataset locations, plus eu and us."
+        ),
+    ] = None,
+    output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
+) -> None:
+    """Which projects, principals and query jobs bill the most in BigQuery, across the organization.
+
+    From INFORMATION_SCHEMA.JOBS_BY_ORGANIZATION: bytes billed, an on-demand estimate in USD and
+    slot-hours. Exits with 3 when a region could not be read.
+    """
+    window = parse_window(since)
+    try:
+        report = services().bigquery_costs(datetime.now(UTC) - window, top, region or ())
+    except OrbeeError as exc:
+        _fail(exc)
+
+    if output is Output.JSON:
+        typer.echo(render.bigquery_costs_json(report))
+    else:
+        render.bigquery_costs_table(report, Console())
+    if not report.complete:
+        raise typer.Exit(code=PARTIAL_EXIT_CODE)
+
+
 @app.command()
 def mcp() -> None:
     """Serve the same questions as MCP tools over stdio, for Claude Code, Gemini CLI and other MCP clients."""

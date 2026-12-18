@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from orbee.core.access import AccessFilter, Binding
+from orbee.core.bigquery_costs import RegionUsage, Usage
 from orbee.core.changes import NO_FILTER, ChangeEvent, ChangeFilter
 from orbee.core.coverage import ProjectRef
 from orbee.core.effective_access import AccessAnalysis
@@ -328,3 +329,39 @@ class FakeSharedVpcSource:
         if self._error:
             raise SourceUnavailableError(self._error)
         return self._host
+
+
+def make_region_usage(region: str, projects: dict[str, int] | None = None, jobs: tuple = ()) -> RegionUsage:
+    """`projects` maps a project to its bytes billed, one job and no slot time each."""
+    usages = tuple(Usage(name, 1, billed, 0) for name, billed in (projects or {}).items())
+    total = Usage("total", len(usages), sum(usage.bytes_billed for usage in usages), 0)
+    return RegionUsage(region, total, usages, (), tuple(jobs))
+
+
+class FakeBigQueryJobsSource:
+    description = "fake bigquery jobs"
+
+    def __init__(self, regions: dict[str, RegionUsage | str] | None = None) -> None:
+        """`regions` maps a region to its usage, or to the error it raises; missing means no job."""
+        self._regions = regions or {}
+        self.reads: list[tuple[str, int | None, int]] = []
+
+    def usage(self, region: str, since: datetime, until: datetime, folder: int | None, top: int) -> RegionUsage:
+        self.reads.append((region, folder, top))
+        found = self._regions.get(region, make_region_usage(region))
+        if isinstance(found, str):
+            raise SourceUnavailableError(found)
+        return found
+
+
+class FakeDatasetLocations:
+    description = "fake dataset locations"
+
+    def __init__(self, locations: list[str] | None = None, error: str | None = None) -> None:
+        self._locations = locations or []
+        self._error = error
+
+    def locations(self, parent: str) -> list[str]:
+        if self._error:
+            raise SourceUnavailableError(self._error)
+        return self._locations

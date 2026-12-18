@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from operator import attrgetter
 
 from orbee.core.access import AccessFilter, AccessReport, Grant, risks
+from orbee.core.bigquery_costs import DEFAULT_REGIONS, BigQueryCostReport, RegionUsage, merge, region_of
 from orbee.core.brief import Brief, Ownership, build_brief
 from orbee.core.changes import NO_FILTER, ChangeFilter, ChangesReport
 from orbee.core.coverage import CoverageReport, build_coverage
@@ -44,6 +45,8 @@ from orbee.core.scope import Scope
 from orbee.ports import (
     AccessAnalyzer,
     AuditEventSource,
+    BigQueryJobsSource,
+    DatasetLocations,
     FailureSource,
     IamPolicySource,
     PermissionChecker,
@@ -337,6 +340,78 @@ def check_access(
         collected_at=collected_at,
         analysis=analysis,
     )
+
+
+def bigquery_costs(
+    parent: str,
+    since: datetime,
+    top: int = 10,
+    regions: Iterable[str] = (),
+    *,
+    jobs: BigQueryJobsSource,
+    locations: DatasetLocations,
+    clock: Callable[[], datetime],
+) -> BigQueryCostReport:
+    """The projects, principals and query jobs that billed the most since `since`, across the regions.
+
+    Without `regions`, the locations of the organization's datasets plus the US and EU
+    multi-regions. A region that cannot be read is reported and leaves the answer partial; when
+    none can, the error is raised: an empty answer would read as "BigQuery costs nothing".
+    """
+    if top < 1:
+        raise ValueError("top must be at least 1")
+    until = clock()
+    if since >= until:
+        raise InvalidScopeError("since must be in the past")
+    folder = _folder_number(parent)
+    named = tuple(dict.fromkeys(region_of(region) for region in regions))
+    regions_error = None
+    if named:
+        chosen, regions_from = named, "named by the caller"
+    else:
+        try:
+            found = [region_of(location) for location in locations.locations(parent)]
+        except SourceUnavailableError as exc:
+            found, regions_error = [], str(exc)
+        chosen = tuple(sorted(dict.fromkeys([*found, *DEFAULT_REGIONS])))
+        regions_from = f"dataset locations from {locations.description}, plus the US and EU multi-regions"
+
+    def read(region: str) -> RegionUsage | str:
+        try:
+            return jobs.usage(region, since, until, folder, top)
+        except SourceUnavailableError as exc:
+            return f"{region}: {exc}"
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(read, chosen))
+    reads = [result for result in results if isinstance(result, RegionUsage)]
+    errors = tuple(result for result in results if isinstance(result, str))
+    if not reads:
+        raise SourceUnavailableError(errors[0].split(": ", 1)[1] if errors else "no region to read")
+    total, projects, principals, top_jobs = merge(reads, top)
+    return BigQueryCostReport(
+        source=jobs.description,
+        scope=parent,
+        since=since,
+        until=until,
+        collected_at=until,
+        regions=tuple(read.region for read in reads),
+        regions_from=regions_from,
+        total=total,
+        projects=projects,
+        principals=principals,
+        jobs=top_jobs,
+        region_errors=errors,
+        groups_cut=any(read.groups_cut for read in reads),
+        regions_error=regions_error,
+    )
+
+
+def _folder_number(parent: str) -> int | None:
+    """JOBS_BY_ORGANIZATION covers the organization: a folder parent keeps the jobs of its projects."""
+    if parent.startswith("folders/"):
+        return int(parent.removeprefix("folders/"))
+    return None
 
 
 def investigate_incident(

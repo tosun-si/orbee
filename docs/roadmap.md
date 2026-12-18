@@ -92,8 +92,9 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 - [ ] Idle and oversized resources across the organization from the Recommender API (VMs, disks,
       IP addresses, machine types, Cloud SQL, unattended projects), with Google's estimated
       saving; recommendations to check, never applied
-- [ ] The most expensive BigQuery projects, principals and queries from
-      `INFORMATION_SCHEMA.JOBS_BY_ORGANIZATION` (bytes billed, slots), no setup
+- [x] The most expensive BigQuery projects, principals and queries from
+      `INFORMATION_SCHEMA.JOBS_BY_ORGANIZATION` (bytes billed, slots), no setup (`orbee bigquery-costs`,
+      `bigquery_costs`)
 - [ ] A cost rise per project and service tied to the changes before it, from the Cloud Billing
       export to BigQuery when the organization has one
 - [ ] Carbon footprint per project from the Carbon Footprint export, when present

@@ -37,6 +37,7 @@ class TestEvaluate:
         # then
         assert check.status is CheckStatus.MISSING
         assert check.missing == (
+            "bigquery.jobs.listAll",
             "cloudasset.assets.analyzeIamPolicy",
             "cloudasset.assets.searchAllIamPolicies",
             "cloudasset.assets.searchAllResources",
@@ -92,6 +93,7 @@ class TestGrantCommands:
             "roles/monitoring.viewer",
             "roles/cloudasset.viewer",
             "roles/compute.networkViewer",
+            "roles/bigquery.resourceViewer",
         ]
         assert all(
             command.startswith("gcloud resource-manager folders add-iam-policy-binding 456") for command in commands

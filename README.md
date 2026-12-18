@@ -22,6 +22,7 @@ across all the projects of an organization at once:
 - What failed last night on this team's projects?
 - What happened to this service: what failed, and which change came right before?
 - Who has access to this resource, is anything public or external, and can this person reach it, through which group?
+- Which projects, people and queries make BigQuery cost the most?
 
 Orbee is **read-only** and needs **no setup**: it reads the audit logs and the workload logs
 Google already keeps in every project, and links every answer to its evidence in the Google
@@ -31,7 +32,7 @@ Ask from a terminal (`orbee`) or from an AI agent: the MCP server and the Claude
 Antigravity plugins give Claude, Antigravity or any MCP client the same answers, with the same evidence.
 
 > Status: alpha. `orbee brief`, `orbee incident`, `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer, BigQuery, VPC Service Controls),
-> `orbee access`, `orbee coverage`, the MCP server and the Claude Code and Antigravity plugins work end to end; see
+> `orbee access`, `orbee can`, `orbee bigquery-costs`, `orbee coverage`, the MCP server and the Claude Code and Antigravity plugins work end to end; see
 > [the roadmap](docs/roadmap.md). A demo guide, commands and agent prompts:
 > [orbee-demo](https://github.com/tosun-si/orbee-demo).
 
@@ -236,6 +237,21 @@ Premium or Enterprise, shared by every Policy Analyzer tool: one question is one
 a Google group needs `groups.read` in Google Workspace or Cloud Identity; a group Orbee cannot read
 makes the answer unknown, with the group named.
 
+### What BigQuery costs: projects, principals and jobs
+
+```bash
+orbee bigquery-costs --since 30d                 # the 10 costliest projects, principals and jobs
+orbee bigquery-costs --since 7d --top 20 --region eu --region europe-west1
+```
+
+Reads `INFORMATION_SCHEMA.JOBS_BY_ORGANIZATION`, one query per region, no setup: the query jobs
+of every project, their bytes billed, slot-hours and an estimate in USD at the on-demand list
+price ($6.25/TiB), stated as an estimate: it ignores the free tier, discounts, regional prices,
+and reservations, paid in slots. The regions read are the locations of the organization's
+datasets (Cloud Asset Inventory) plus the US and EU multi-regions, or those named with
+`--region`. Each job links to its page in the console; the query text is never read. A region
+that cannot be read is named and the command exits with `3`.
+
 ### Coverage: where Orbee is blind
 
 ```bash
@@ -268,13 +284,14 @@ Every permission Orbee needs is a read. The list is the contract, short enough t
 
 | Where | Permissions | For | Predefined alternative |
 |---|---|---|---|
-| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list`, `monitoring.timeSeries.list`, `cloudasset.assets.searchAllIamPolicies`, `cloudasset.assets.searchAllResources`, `cloudasset.assets.analyzeIamPolicy`, `compute.projects.get` | `access`, `brief`, `can`, `changes`, `coverage`, `failures`, `incident` | `roles/browser` + `roles/logging.viewer` + `roles/monitoring.viewer` + `roles/cloudasset.viewer` + `roles/compute.networkViewer` |
+| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list`, `monitoring.timeSeries.list`, `cloudasset.assets.searchAllIamPolicies`, `cloudasset.assets.searchAllResources`, `cloudasset.assets.analyzeIamPolicy`, `compute.projects.get`, `bigquery.jobs.listAll` | `access`, `bigquery-costs`, `brief`, `can`, `changes`, `coverage`, `failures`, `incident` | `roles/browser` + `roles/logging.viewer` + `roles/monitoring.viewer` + `roles/cloudasset.viewer` + `roles/compute.networkViewer` + `roles/bigquery.resourceViewer` |
 | Each project, without a parent | `resourcemanager.projects.get`, `logging.logEntries.list`, `monitoring.timeSeries.list` | `changes -p`, `failures -p` | `roles/logging.viewer` + `roles/monitoring.viewer` |
-| Project hosting the dataset (BigQuery source only) | `bigquery.jobs.create` | `changes`, `coverage` | `roles/bigquery.jobUser` |
+| `ORBEE_PROJECT` | `bigquery.jobs.create` | `bigquery-costs`; `changes`, `coverage` with the BigQuery source | `roles/bigquery.jobUser` |
 | Audit dataset (BigQuery source only) | `bigquery.tables.get`, `bigquery.tables.getData` | `changes`, `coverage` | `roles/bigquery.dataViewer` |
 
-With the default Cloud Logging source, the first line is all Orbee needs. `bigquery.jobs.create`
-runs queries; without `bigquery.tables.create` or `updateData` it cannot write a table. The
+With the default Cloud Logging source, the first line is all Orbee needs, plus `bigquery.jobs.create`
+for `orbee bigquery-costs`. `bigquery.jobs.listAll` lists the jobs of every principal, never their
+results; `bigquery.jobs.create` runs queries; without `bigquery.tables.create` or `updateData` it cannot write a table. The
 `org-setup` module creates the permissions of the first line as the **Orbee Reader**
 custom role (`parent_reader_access = "custom_role"`, the default), or grants the predefined roles
 (`"predefined_roles"`), or nothing (`"none"`) when access is granted project by project. Reading

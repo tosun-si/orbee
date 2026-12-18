@@ -14,6 +14,7 @@ from pathlib import Path
 
 from orbee import service
 from orbee.core.access import AccessFilter, AccessReport
+from orbee.core.bigquery_costs import BigQueryCostReport
 from orbee.core.brief import Brief, Ownership, parse_ownership
 from orbee.core.changes import ACTIVITY_TABLE, AuditSource, ChangesReport
 from orbee.core.coverage import CoverageReport
@@ -44,6 +45,8 @@ class Services:
     """(principal, resource, permissions=())"""
     investigate_incident: Callable[..., IncidentReport]
     """(project, since, workload=None, lookback=timedelta(hours=1), at=None, related=())"""
+    bigquery_costs: Callable[..., BigQueryCostReport]
+    """(since, top=10, regions=())"""
     brief: Callable[..., Brief]
     """(since, team=None, owners=None): `owners` is a path, default ORBEE_OWNERS"""
 
@@ -206,6 +209,22 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
         return CloudAssetIamPolicySource(client.search_all_iam_policies, projects, organization_domain)
 
     @cache
+    def bigquery_jobs_source():
+        from google.cloud import bigquery
+
+        from orbee.adapters.bigquery_jobs import BigQueryJobsSource
+
+        return BigQueryJobsSource(
+            bigquery.Client(project=settings.project, credentials=credentials()), settings.max_bytes_billed
+        )
+
+    @cache
+    def dataset_locations():
+        from orbee.adapters.bigquery_jobs import CloudAssetDatasetLocations
+
+        return CloudAssetDatasetLocations(asset_client().search_all_resources)
+
+    @cache
     def access_analyzer():
         from orbee.adapters.policy_analyzer import PolicyAnalyzerAccessSource
 
@@ -258,7 +277,8 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
         doctor=lambda projects: service.doctor(
             parent=None if projects else parent,
             projects=projects,
-            host_project=settings.project if on_bigquery else None,
+            # bigquery-costs runs its queries there, whatever the audit source.
+            host_project=settings.project,
             audit_table=f"{settings.project}.{settings.audit_dataset}.{ACTIVITY_TABLE}" if on_bigquery else None,
             checker=permission_checker(),
             clock=utc_now,
@@ -298,6 +318,15 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
                 metrics=request_metrics(),
                 network=shared_vpc_source(),
             )
+        ),
+        bigquery_costs=lambda since, top=10, regions=(): service.bigquery_costs(
+            required_parent(),
+            since,
+            top,
+            regions,
+            jobs=bigquery_jobs_source(),
+            locations=dataset_locations(),
+            clock=utc_now,
         ),
         brief=lambda since, team=None, owners=None: service.brief(
             since,

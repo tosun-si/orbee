@@ -14,10 +14,11 @@ from enum import StrEnum
 CUSTOM_ROLE_ID = "orbeeReader"
 CUSTOM_ROLE_TITLE = "Orbee Reader"
 CUSTOM_ROLE_DESCRIPTION = (
-    "Read-only: list the projects and folders, read their logs, metrics, IAM policies and Shared VPC host."
+    "Read-only: list the projects and folders, read their logs, metrics, IAM policies, Shared VPC host and query jobs."
 )
 
 READER_PERMISSIONS = (
+    "bigquery.jobs.listAll",
     "cloudasset.assets.analyzeIamPolicy",
     "cloudasset.assets.searchAllIamPolicies",
     "cloudasset.assets.searchAllResources",
@@ -34,6 +35,7 @@ READER_PERMISSIONS = (
 `monitoring.timeSeries.list` counts the 5xx of the Cloud Run services, exact where the logs are cut.
 `cloudasset.assets.searchAllIamPolicies` lists the IAM bindings of everything below the parent;
 with `analyzeIamPolicy` and `searchAllResources`, Policy Analyzer answers "can X reach Y" (`orbee can`).
+`bigquery.jobs.listAll` reads the query jobs of the organization, never their results (`orbee bigquery-costs`).
 `compute.projects.get` finds the Shared VPC host of a project in incident, whose changes are read too.
 """
 
@@ -69,8 +71,9 @@ REQUIREMENTS = {
             "roles/monitoring.viewer",
             "roles/cloudasset.viewer",
             "roles/compute.networkViewer",
+            "roles/bigquery.resourceViewer",
         ),
-        ("access", "brief", "can", "changes", "coverage", "failures", "incident"),
+        ("access", "bigquery-costs", "brief", "can", "changes", "coverage", "failures", "incident"),
         "list the projects under the parent, read their logs, metrics, IAM policies and Shared VPC host",
     ),
     Target.PROJECT: Requirement(
@@ -84,8 +87,8 @@ REQUIREMENTS = {
         Target.HOST_PROJECT,
         ("bigquery.jobs.create",),
         ("roles/bigquery.jobUser",),
-        ("changes", "coverage"),
-        "run the audit log queries",
+        ("bigquery-costs", "changes", "coverage"),
+        "run the BigQuery queries: the costs, and the audit logs with --source bigquery",
     ),
     Target.AUDIT_TABLE: Requirement(
         Target.AUDIT_TABLE,

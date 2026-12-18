@@ -18,6 +18,8 @@ from orbee.wiring import Services, load_ownership, utc_now
 from tests.conftest import (
     FakeAccessAnalyzer,
     FakeAuditEventSource,
+    FakeBigQueryJobsSource,
+    FakeDatasetLocations,
     FakeFailureSource,
     FakeIamPolicySource,
     FakePermissionChecker,
@@ -38,6 +40,7 @@ def _fake_services(
     audit_source: AuditSource | None = None,
     iam: FakeIamPolicySource | None = None,
     analyzer: FakeAccessAnalyzer | None = None,
+    bigquery_jobs: FakeBigQueryJobsSource | None = None,
 ) -> Services:
     audit, failures = source or FakeAuditEventSource(), failure_source or FakeFailureSource()
     parent = PARENT if directory else None
@@ -80,6 +83,15 @@ def _fake_services(
                 iam=iam,
                 parent=PARENT if iam else None,
             )
+        ),
+        bigquery_costs=lambda since, top=10, regions=(): service.bigquery_costs(
+            PARENT,
+            since,
+            top,
+            regions,
+            jobs=bigquery_jobs or FakeBigQueryJobsSource(),
+            locations=FakeDatasetLocations(["EU"]),
+            clock=utc_now,
         ),
         brief=lambda since, team=None, owners=None: service.brief(
             since,
