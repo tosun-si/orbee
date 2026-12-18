@@ -15,8 +15,11 @@ to review:
 | `cloudasset.assets.searchAllIamPolicies` | list the IAM bindings of everything under the parent |
 | `cloudasset.assets.analyzeIamPolicy`, `cloudasset.assets.searchAllResources` | answer "can X reach Y" through groups and parents, with Policy Analyzer (`orbee can`) |
 | `compute.projects.get` | find the Shared VPC host of a project in incident, to read its changes too |
+| `bigquery.jobs.listAll` | read the query jobs of the organization, never their results (`orbee bigquery-costs`) |
 
-Granted on the organization or a folder, they are inherited by every project below it. Reading
+Granted on the organization or a folder, they are inherited by every project below it.
+`orbee bigquery-costs` also needs `bigquery.jobs.create` on `ORBEE_PROJECT`, where its queries
+run (`roles/bigquery.jobUser`, granted by the `org-setup` module). Reading
 every project's logs is the sensitive part: grant it on a folder, or project by project, when the
 whole organization is too wide.
 

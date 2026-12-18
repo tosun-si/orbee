@@ -36,8 +36,8 @@ a service (investigate_incident: failures, changes before them and ranked leads)
 (Admin Activity audit logs), what failed (Cloud Run services and jobs, Cloud Composer / Airflow, BigQuery jobs,
 requests refused by a VPC Service Controls perimeter)
 who has access (IAM bindings of every resource), whether someone can reach a resource and through which group
-or parent (check_access, rate-limited: once per question), which projects it can see (coverage) and which
-permissions it misses (doctor). It is read-only.
+or parent (check_access, rate-limited: once per question), what BigQuery costs per project, principal and job
+(bigquery_costs), which projects it can see (coverage) and which permissions it misses (doctor). It is read-only.
 
 When you report an answer:
 - State its source, its projects, its window (since → until, UTC) and its collected_at.
@@ -255,6 +255,29 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         """
         check = _answer(lambda: services().check_access(principal, resource, permissions or ()))
         return payloads.access_check(check)
+
+    @server.tool(annotations=_READ_ONLY, structured_output=True)
+    def bigquery_costs(
+        since: Annotated[str, Field(description="Look-back window ending now, up to 180 days: 24h, 7d, 30d.")] = "30d",
+        top: Annotated[int, Field(ge=1, le=100, description="Projects, principals and jobs returned.")] = 10,
+        regions: Annotated[
+            list[str] | None,
+            Field(
+                description="Regions to read: eu, us, europe-west1. Empty means the locations of the "
+                "organization's datasets, plus the US and EU multi-regions."
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        """What BigQuery costs across the organization: the projects, principals and query jobs that
+        billed the most, from INFORMATION_SCHEMA.JOBS_BY_ORGANIZATION.
+
+        `estimated_usd` is an estimate at the on-demand list price: say so, with `price_note`; jobs on
+        a reservation are paid in slots (`slot_hours`), not bytes. Give each job's `console_url`; the
+        query text is not returned. `region_errors` or `complete: false` means costs are missing: say
+        which regions. To see what changed before a cost rise, call list_changes on the project.
+        """
+        report = _answer(lambda: services().bigquery_costs(_since(since, clock), top, regions or ()))
+        return payloads.bigquery_costs(report)
 
     @server.tool(annotations=_READ_ONLY, structured_output=True)
     def morning_brief(

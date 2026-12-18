@@ -48,6 +48,7 @@ class TestTools:
 
         # then
         assert {tool.name for tool in tools} == {
+            "bigquery_costs",
             "check_access",
             "coverage",
             "doctor",
@@ -255,6 +256,7 @@ class TestStdioServer:
 
         # then
         assert {tool.name for tool in tools} == {
+            "bigquery_costs",
             "check_access",
             "coverage",
             "doctor",

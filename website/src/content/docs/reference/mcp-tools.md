@@ -96,6 +96,18 @@ Policy Analyzer, groups and parents expanded. Returns `verdict` (`granted`, `con
 `granted_on`, `inherited`, `via_groups`, condition, `evidence_url`), `gaps` (what could not be read)
 and `not_checked`. Each call spends one of 20 Policy Analyzer queries per organization per day.
 
+## bigquery_costs
+
+| Parameter | Default | |
+|---|---|---|
+| `since` | `30d` | look-back window, up to 180 days |
+| `top` | `10` | projects, principals and jobs returned |
+| `regions` | dataset locations, plus `eu` and `us` | regions to read |
+
+Returns `total`, `projects`, `principals` and `jobs` (bytes billed, `estimated_usd`, `slot_hours`,
+the job's `console_url`), the `regions` read, `region_errors`, `price_note` and `not_checked`.
+`estimated_usd` is an on-demand list price estimate, never the bill.
+
 ## coverage
 
 `since` (default `7d`), `source`. Which projects Orbee sees, and its blind spots.

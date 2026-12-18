@@ -11,6 +11,7 @@ from rich.table import Table
 
 from orbee import payloads
 from orbee.core.access import AccessReport
+from orbee.core.bigquery_costs import PRICE_NOTE, BigQueryCostReport, Usage, format_bytes
 from orbee.core.brief import Brief
 from orbee.core.changes import ChangesReport
 from orbee.core.coverage import CoverageReport
@@ -567,3 +568,63 @@ def brief_table(report: Brief, console: Console, max_failures: int = 5, max_sens
 
 def brief_json(report: Brief) -> str:
     return json.dumps(payloads.brief(report), indent=2)
+
+
+def bigquery_costs_table(report: BigQueryCostReport, console: Console) -> None:
+    console.print(f"[bold]Scope[/]     {escape(report.scope)}")
+    console.print(f"[bold]Source[/]    {escape(report.source)}")
+    console.print(f"[bold]Window[/]    {_fmt(report.since)} → {_fmt(report.until)} UTC")
+    console.print(f"[bold]Collected[/] {_fmt(report.collected_at)} UTC")
+    console.print(f"[bold]Regions[/]   {escape(', '.join(report.regions))} [dim]({escape(report.regions_from)})[/]")
+    total = report.total
+    console.print(
+        f"[bold]Total[/]     {total.jobs} query jobs, {format_bytes(total.bytes_billed)} billed "
+        f"(~${total.estimated_usd:,.2f}), {total.slot_hours:,.1f} slot-hours"
+    )
+    for title, usages in (("Project", report.projects), ("Principal", report.principals)):
+        if usages:
+            console.print()
+            _usage_table(title, usages, console)
+    if report.jobs:
+        console.print()
+        table = Table(title="Costliest jobs")
+        for column in ("Created", "Project", "Principal", "Billed", "~USD", "Slot-h", "Job"):
+            table.add_column(column, overflow="fold")
+        for job in report.jobs:
+            table.add_row(
+                _fmt(job.created),
+                escape(job.project),
+                escape(job.principal or "unknown"),
+                format_bytes(job.bytes_billed),
+                f"{job.estimated_usd:,.2f}",
+                f"{job.slot_hours:,.2f}",
+                f"[link={job.console_url}]open[/link]",
+            )
+        console.print(table)
+    for error in report.region_errors:
+        console.print(f"[yellow]Not read[/]: {escape(error)}")
+    if report.regions_error:
+        console.print(f"[yellow]Regions not listed[/]: {escape(report.regions_error)}")
+    if report.groups_cut:
+        console.print("[yellow]Cut[/]: more projects or principals than one query returns; the smallest are missing.")
+    console.print(f"[dim]{escape(PRICE_NOTE)}.[/]")
+    console.print("[dim]Not checked: " + escape("; ".join(report.not_checked)) + ".[/]")
+
+
+def _usage_table(title: str, usages: tuple[Usage, ...], console: Console) -> None:
+    table = Table()
+    for column in (title, "Jobs", "Billed", "~USD", "Slot-h"):
+        table.add_column(column, overflow="fold")
+    for usage in usages:
+        table.add_row(
+            escape(usage.name),
+            str(usage.jobs),
+            format_bytes(usage.bytes_billed),
+            f"{usage.estimated_usd:,.2f}",
+            f"{usage.slot_hours:,.1f}",
+        )
+    console.print(table)
+
+
+def bigquery_costs_json(report: BigQueryCostReport) -> str:
+    return json.dumps(payloads.bigquery_costs(report), indent=2)

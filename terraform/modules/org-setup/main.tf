@@ -68,8 +68,9 @@ resource "google_bigquery_dataset_iam_member" "sink_writer" {
   member     = local.writer_identity
 }
 
-# Who runs Orbee (people, or the service account of a scheduled brief): read the dataset and
-# run query jobs in its project. Nothing else: Orbee is read-only.
+# Who runs Orbee (people, or the service account of a scheduled brief): read the dataset, and run
+# query jobs in its project: the audit log queries, and the BigQuery costs (orbee bigquery-costs),
+# with or without the export. Nothing else: Orbee is read-only.
 resource "google_bigquery_dataset_iam_member" "readers" {
   for_each = var.export_audit_logs ? toset(var.reader_members) : toset([])
 
@@ -80,7 +81,7 @@ resource "google_bigquery_dataset_iam_member" "readers" {
 }
 
 resource "google_project_iam_member" "readers_job_user" {
-  for_each = var.export_audit_logs ? toset(var.reader_members) : toset([])
+  for_each = toset(var.reader_members)
 
   project = var.project_id
   role    = "roles/bigquery.jobUser"
@@ -88,10 +89,11 @@ resource "google_project_iam_member" "readers_job_user" {
 }
 
 # Reading at the source: list the projects under the parent, read their logs and the IAM
-# policies of everything below it (Cloud Asset Inventory) and the request metrics of its Cloud Run
-# services, inherited by every project. The custom role holds only what Orbee reads: no write permission.
+# policies of everything below it (Cloud Asset Inventory), the request metrics of its Cloud Run
+# services, their Shared VPC host and the BigQuery query jobs, inherited by every project. The custom role holds only what Orbee reads: no write permission.
 locals {
   reader_permissions = [
+    "bigquery.jobs.listAll",
     "cloudasset.assets.analyzeIamPolicy",
     "cloudasset.assets.searchAllIamPolicies",
     "cloudasset.assets.searchAllResources",
@@ -106,7 +108,7 @@ locals {
   use_custom_role      = var.parent_reader_access == "custom_role"
   parent_reader_roles = {
     custom_role      = ["organizations/${coalesce(local.role_organization_id, "unset")}/roles/${var.custom_role_id}"]
-    predefined_roles = ["roles/browser", "roles/logging.viewer", "roles/monitoring.viewer", "roles/cloudasset.viewer", "roles/compute.networkViewer"]
+    predefined_roles = ["roles/browser", "roles/logging.viewer", "roles/monitoring.viewer", "roles/cloudasset.viewer", "roles/compute.networkViewer", "roles/bigquery.resourceViewer"]
     none             = []
   }[var.parent_reader_access]
 
@@ -124,7 +126,7 @@ resource "google_organization_iam_custom_role" "reader" {
   org_id      = local.role_organization_id
   role_id     = var.custom_role_id
   title       = "Orbee Reader"
-  description = "Read-only: list the projects and folders, read their logs, metrics, IAM policies and Shared VPC host."
+  description = "Read-only: list the projects and folders, read their logs, metrics, IAM policies, Shared VPC host and query jobs."
   permissions = local.reader_permissions
   stage       = "GA"
 

@@ -75,6 +75,16 @@ email; `RESOURCE` is `projects/<id>`, `folders/<n>`, `organizations/<n>` or a fu
 Exits with `0` when granted, `3` when unknown or conditional, `4` when no path is found. One run
 is one Policy Analyzer query: 20 per organization per day.
 
+## orbee bigquery-costs
+
+| Option | Default | |
+|---|---|---|
+| `--since` | `30d` | look-back window, up to 180 days |
+| `--top` | `10` | projects, principals and jobs listed |
+| `--region` | dataset locations, plus `eu` and `us` | read this region, repeatable: `eu`, `europe-west1` |
+
+Exits with `3` when a region could not be read: its cost is missing from every figure.
+
 ## orbee coverage
 
 | Option | Default | |
