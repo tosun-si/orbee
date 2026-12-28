@@ -311,7 +311,9 @@ def _incident_metrics(report: IncidentReport, max_points: int) -> dict[str, Any]
         "requests_per_minute is the mean, latency_p95_ms the highest p95 of a step, max_instances the most "
         "instances of a step. errors_start: when the 5xx started per the metrics (steps less than 30 min apart "
         "are one run), at the step's precision; earlier than first_failure when the logs were cut or the first "
-        "5xx were not logged. failing_from_first_step: the 5xx started before the steps read.",
+        "5xx were not logged. failing_from_first_step: the 5xx started before the steps read. points: the "
+        f"steps closest to the first failure, at most {max_points} of steps_read (points_cut); before and after "
+        "summarize every step read, so they can hold a value no point shows.",
         "services": [_service_metrics(item, start, max_points) for item in report.metrics_at_start()],
         "errors": list(report.metrics_errors),
     }
@@ -334,6 +336,8 @@ def _service_metrics(item: MetricsAtStart, start: datetime | None, max_points: i
         "failing_from_first_step": item.failing_from_first_step,
         "before": _phase(item.before),
         "after": _phase(item.after),
+        "steps_read": len(metrics.points),
+        "points_cut": len(points) < len(metrics.points),
         "point_fields": ["end", "requests", "5xx", "latency_p95_ms", "instances"],
         "points": [
             [point.at.isoformat(), point.requests, point.server_errors, point.latency_p95_ms, point.instances]

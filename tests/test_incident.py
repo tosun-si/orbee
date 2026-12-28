@@ -62,6 +62,23 @@ class TestEpisodes:
         assert pick_episode(episodes, NOW - timedelta(minutes=295)) is episodes[0]
         assert pick_episode(episodes, None) is episodes[-1]
 
+    def test_given_a_time_copied_to_the_second_when_picking_then_returns_the_episode_starting_in_that_second(
+        self,
+    ) -> None:
+        # given: the latest episode starts 23 ms into a second, the answer shows it without them
+        failures = [make_run_failure(minutes) for minutes in (300, 290)]
+        failures.append(
+            replace(make_run_failure(60), timestamp=NOW.replace(microsecond=23_400) - timedelta(minutes=60))
+        )
+        episodes = split_episodes(failures)
+        shown = episodes[-1].start.replace(microsecond=0)
+
+        # when
+        picked = pick_episode(episodes, shown)
+
+        # then
+        assert picked is episodes[-1]
+
 
 class TestRankLeads:
     def test_given_a_deploy_of_the_failing_workload_just_before_when_ranking_then_it_is_the_strong_lead(self) -> None:
