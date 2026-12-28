@@ -90,6 +90,8 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 - [x] The most expensive BigQuery projects, principals and queries from
       `INFORMATION_SCHEMA.JOBS_BY_ORGANIZATION` (bytes billed, slots), no setup (`orbee bigquery-costs`,
       `bigquery_costs`)
+- [x] An incident time copied from an answer picks its episode, `--at` takes the times Orbee
+      prints, and the incident payload says when its metric points are cut (0.10.1)
 
 ## Next
 
