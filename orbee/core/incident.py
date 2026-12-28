@@ -228,16 +228,28 @@ def split_episodes(failures: Iterable[Failure], gap: timedelta = EPISODE_GAP) ->
 
 
 def pick_episode(episodes: tuple[Episode, ...], at: datetime | None) -> Episode | None:
-    """The episode containing `at`, else the last one started before it, else the latest one."""
+    """The episode containing `at`, else the last one started before it, else the latest one.
+
+    Compared to the second: answers show times to the second, and an `at` copied from one
+    (10:29:37) must pick the episode that started at 10:29:37.023, not the one before it.
+    """
     if not episodes:
         return None
     if at is None:
         return episodes[-1]
-    containing = [episode for episode in episodes if episode.start <= at <= episode.end]
+    containing = [episode for episode in episodes if _floor_second(episode.start) <= at <= _ceil_second(episode.end)]
     if containing:
         return containing[-1]
-    before = [episode for episode in episodes if episode.start <= at]
+    before = [episode for episode in episodes if _floor_second(episode.start) <= at]
     return before[-1] if before else episodes[0]
+
+
+def _floor_second(moment: datetime) -> datetime:
+    return moment.replace(microsecond=0)
+
+
+def _ceil_second(moment: datetime) -> datetime:
+    return moment if not moment.microsecond else moment.replace(microsecond=0) + timedelta(seconds=1)
 
 
 @dataclass(frozen=True, slots=True)

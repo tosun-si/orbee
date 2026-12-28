@@ -18,6 +18,15 @@ from orbee.core.failures import FailureFilter, FailureKind
 from orbee.settings import load_settings
 from orbee.wiring import Services, gcp_services
 
+AT_FORMATS = [
+    "%Y-%m-%d",
+    "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%dT%H:%M:%S%z",
+    "%Y-%m-%dT%H:%M:%S.%f%z",
+]
+"""The times Orbee prints (2026-12-20T10:29:37+00:00, …Z) are accepted back as they are."""
+
 app = typer.Typer(
     name="orbee",
     help="Understand your Google Cloud platform, across projects. Read-only.",
@@ -296,7 +305,11 @@ def incident(
     since: Annotated[str, typer.Option(help="How far back to look for failures: 30m, 24h, 7d.")] = "24h",
     lookback: Annotated[str, typer.Option(help="How far before the start of the episode to look for changes.")] = "1h",
     at: Annotated[
-        datetime | None, typer.Option(help="Investigate the episode at this time (UTC), not the latest one.")
+        datetime | None,
+        typer.Option(
+            help="Investigate the episode at this time (UTC unless an offset is given), not the latest one.",
+            formats=AT_FORMATS,
+        ),
     ] = None,
     related: Annotated[
         list[str] | None,
@@ -317,7 +330,7 @@ def incident(
     """
     window, before = parse_window(since), parse_window(lookback)
     try:
-        moment = at.replace(tzinfo=UTC) if at is not None and at.tzinfo is None else at
+        moment = None if at is None else at.replace(tzinfo=UTC) if at.tzinfo is None else at.astimezone(UTC)
         report = services().investigate_incident(
             project, datetime.now(UTC) - window, workload, before, moment, related or ()
         )

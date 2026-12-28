@@ -5,6 +5,7 @@ import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from types import SimpleNamespace
 
 import click
 import pytest
@@ -13,6 +14,7 @@ from typer.testing import CliRunner
 
 from orbee import cli, service
 from orbee.core.changes import AuditSource
+from orbee.core.errors import SourceUnavailableError
 from orbee.core.permissions import READER_PERMISSIONS
 from orbee.wiring import Services, load_ownership, utc_now
 from tests.conftest import (
@@ -419,3 +421,35 @@ class TestRendering:
         # then
         assert result.exit_code == 0, result.output
         assert message in result.output
+
+
+class TestIncidentAt:
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "2026-12-20T10:29:37",
+            "2026-12-20 10:29:37",
+            "2026-12-20T10:29:37Z",
+            "2026-12-20T10:29:37+00:00",
+            "2026-12-20T11:29:37+01:00",
+            "2026-12-20T10:29:37.023400+00:00",
+        ],
+    )
+    def test_given_a_time_as_orbee_prints_it_when_investigating_then_passes_it_in_utc(
+        self, monkeypatch: pytest.MonkeyPatch, value: str
+    ) -> None:
+        # given
+        seen: list[datetime] = []
+
+        def investigate(project, since, workload, lookback, at, related):
+            seen.append(at)
+            raise SourceUnavailableError("stop here")
+
+        monkeypatch.setattr(cli, "services", lambda **_: SimpleNamespace(investigate_incident=investigate))
+
+        # when
+        CliRunner().invoke(cli.app, ["incident", "-p", "solis-dev", "--at", value])
+
+        # then
+        (at,) = seen
+        assert at.replace(microsecond=0) == datetime(2026, 12, 20, 10, 29, 37, tzinfo=UTC)

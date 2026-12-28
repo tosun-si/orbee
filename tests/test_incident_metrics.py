@@ -209,6 +209,7 @@ class TestPayloadAndRender:
             "max_instances": 9,
         }
         assert len(item["points"]) == 10
+        assert item["points_cut"] and item["steps_read"] > len(item["points"])
         assert item["points"][0][0] < _at(30).isoformat() < item["points"][-1][0]
         assert payload["sources"][-1] == "fake metrics"
 
