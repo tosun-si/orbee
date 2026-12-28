@@ -19,6 +19,8 @@ jobs:
       - name: The tag matches the package and plugin versions
         run: .github/scripts/check-versions.sh "${GITHUB_REF_NAME}"
       - run: uv build
+      - name: The sdist is in the pax tar format the spec requires
+        run: python3 -I .github/scripts/check-sdist-format.py
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:

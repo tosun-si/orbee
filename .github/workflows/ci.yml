@@ -33,6 +33,15 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run pytest -q
 
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0 # no floating major tag upstream
+      - run: uv build
+      - name: The sdist is in the pax tar format the spec requires
+        run: python3 -I .github/scripts/check-sdist-format.py
+
   terraform:
     runs-on: ubuntu-latest
     defaults:
