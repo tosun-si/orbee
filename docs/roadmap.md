@@ -93,15 +93,21 @@ spots. Release notes: [GitHub Releases](https://github.com/tosun-si/orbee/releas
 - [x] An incident time copied from an answer picks its episode, `--at` takes the times Orbee
       prints, and the incident payload says when its metric points are cut (0.10.1)
 
+### v0.11.0: what runs for nothing
+
+- [x] Idle and oversized resources across the organization from the Recommender API (VMs, disks,
+      IP addresses, images, instance groups, Cloud SQL, the Cloud Run CPU allocation) and the
+      unattended projects, with Google's estimated saving per currency; asked only where Cloud
+      Asset Inventory finds a resource, within a call budget; recommendations to check, never
+      applied (`orbee waste`, `find_waste`)
+
 ## Next
 
-### v0.11: what runs for nothing, what costs more since a change
+### v0.12: what costs more since a change
 
-- [ ] Idle and oversized resources across the organization from the Recommender API (VMs, disks,
-      IP addresses, machine types, Cloud SQL, unattended projects), with Google's estimated
-      saving; recommendations to check, never applied
 - [ ] A cost rise per project and service tied to the changes before it, from the Cloud Billing
       export to BigQuery when the organization has one
+- [ ] Commitments (CUD) and BigQuery partitioning recommendations, with the billing permissions they need
 - [ ] Carbon footprint per project from the Carbon Footprint export, when present
 
 ### Backlog
