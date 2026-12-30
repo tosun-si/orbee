@@ -21,6 +21,7 @@ from orbee.core.incident import IncidentReport, LeadStrength, MetricsAtStart
 from orbee.core.permissions import CheckStatus, DoctorReport, grant_commands
 from orbee.core.requests import Phase, ServerErrors
 from orbee.core.scope import Scope
+from orbee.core.waste import SAVING_NOTE, Money, WasteReport, console_url
 
 _HEADLINE_WIDTH = 160
 
@@ -628,3 +629,54 @@ def _usage_table(title: str, usages: tuple[Usage, ...], console: Console) -> Non
 
 def bigquery_costs_json(report: BigQueryCostReport) -> str:
     return json.dumps(payloads.bigquery_costs(report), indent=2)
+
+
+def _amounts(monies: tuple[Money, ...] | list[Money]) -> str:
+    return ", ".join(f"{money.amount:,.2f} {money.currency}" for money in monies) or "-"
+
+
+def waste_table(report: WasteReport, console: Console, top: int = 20) -> None:
+    console.print(f"[bold]Scope[/]     {escape(report.scope)}")
+    console.print(f"[bold]Source[/]    {escape(report.source)}")
+    console.print(f"[bold]Collected[/] {_fmt(report.collected_at)} UTC")
+    console.print(
+        f"[bold]Read[/]      {report.resources_found} resources found, {report.calls} calls, "
+        f"{report.evaluated} evaluated"
+    )
+    saving = f"saving {_amounts(report.total)} a month by Google's estimate" if report.total else "no saving estimated"
+    console.print(f"[bold]Found[/]     {_count(len(report.recommendations), 'open recommendation')}, {saving}")
+    if report.recommendations:
+        console.print()
+        kinds = Table()
+        for column in ("Kind", "Recommendations", "Saving / month"):
+            kinds.add_column(column, overflow="fold")
+        for saving in report.by_kind():
+            kinds.add_row(escape(saving.name), str(saving.recommendations), _amounts(saving.monthly_savings))
+        console.print(kinds)
+        console.print()
+        table = Table(title=f"Top {min(top, len(report.recommendations))} of {len(report.recommendations)}")
+        for column in ("Kind", "Project", "Resource", "Priority", "Saving / month", "What Google proposes"):
+            table.add_column(column, overflow="fold")
+        for item in report.recommendations[:top]:
+            project_id = report.project_id(item.project)
+            table.add_row(
+                escape(item.recommender.kind.value),
+                f"[link={console_url(project_id)}]{escape(project_id)}[/link]",
+                escape(payloads.short_target(item.target, project_id)),
+                escape(item.priority or "-"),
+                _amounts([item.monthly_saving]) if item.monthly_saving else "-",
+                escape(item.description[:_HEADLINE_WIDTH]),
+            )
+        console.print(table)
+    if report.not_read:
+        console.print(f"[yellow]Not read[/]: {_count(len(report.not_read), 'call')}; -o json lists them. First:")
+        for item in report.not_read[:3]:
+            console.print(f"  {escape(item.target)}: {escape(item.reason)}")
+    if report.over_budget:
+        console.print(f"[yellow]Over budget[/]: {_count(report.over_budget, 'call')} left out; raise --max-calls.")
+    console.print(f"[dim]{escape(SAVING_NOTE)}.[/]")
+    console.print("[dim]Not checked: " + escape("; ".join(report.not_checked)) + ".[/]")
+
+
+def waste_json(report: WasteReport) -> str:
+    return json.dumps(payloads.waste(report), indent=2)

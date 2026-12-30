@@ -16,10 +16,12 @@ to review:
 | `cloudasset.assets.analyzeIamPolicy`, `cloudasset.assets.searchAllResources` | answer "can X reach Y" through groups and parents, with Policy Analyzer (`orbee can`) |
 | `compute.projects.get` | find the Shared VPC host of a project in incident, to read its changes too |
 | `bigquery.jobs.listAll` | read the query jobs of the organization, never their results (`orbee bigquery-costs`) |
+| 10 `recommender.*Recommendations.list` | read Google's recommendations to remove idle resources, shrink oversized ones and reclaim unattended projects, never act on them (`orbee waste`) |
 
 Granted on the organization or a folder, they are inherited by every project below it.
 `orbee bigquery-costs` also needs `bigquery.jobs.create` on `ORBEE_PROJECT`, where its queries
-run (`roles/bigquery.jobUser`, granted by the `org-setup` module). Reading
+run (`roles/bigquery.jobUser`, granted by the `org-setup` module); `orbee waste` needs the
+Recommender API on there (`recommender.googleapis.com`), not in the projects read. Reading
 every project's logs is the sensitive part: grant it on a folder, or project by project, when the
 whole organization is too wide.
 
@@ -43,7 +45,8 @@ module "orbee" {
 ```
 
 Prefer predefined roles? `parent_reader_access = "predefined_roles"` grants `roles/browser`,
-`roles/logging.viewer`, `roles/monitoring.viewer` and `roles/cloudasset.viewer` instead.
+`roles/logging.viewer`, `roles/monitoring.viewer`, `roles/cloudasset.viewer`,
+`roles/compute.networkViewer`, `roles/bigquery.resourceViewer` and `roles/recommender.viewer` instead.
 
 Without `monitoring.timeSeries.list` on a project, Orbee still answers from its logs and says that
 the project's 5xx were not counted.

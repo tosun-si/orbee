@@ -20,6 +20,7 @@ from orbee.core.failures import FailureGroup, FailuresReport
 from orbee.core.incident import IncidentReport, Lead, LeadStrength, MetricsAtStart
 from orbee.core.permissions import DoctorReport, grant_commands
 from orbee.core.requests import Phase, ServerErrorCount, ServerErrors
+from orbee.core.waste import SAVING_NOTE, Money, Recommendation, Saving, WasteReport, console_url
 
 
 def changes(report: ChangesReport, *, compact: bool = False) -> dict[str, Any]:
@@ -613,3 +614,76 @@ def _costly_job_json(job: CostlyJob) -> dict[str, Any]:
         "reservation": job.reservation,
         "console_url": job.console_url,
     }
+
+
+WASTE_RULE = (
+    "evaluated: the (project, location, recommender) read without error; nothing proposed there means the "
+    "recommender looked and found nothing, after its observation period. not_read and over_budget were not "
+    "read: their recommendations are missing, never zero."
+)
+
+
+def waste(report: WasteReport, *, max_items: int = 50, max_not_read: int = 20) -> dict[str, Any]:
+    refreshed = [item.last_refresh for item in report.recommendations if item.last_refresh]
+    return {
+        "source": report.source,
+        "scope": report.scope,
+        "collected_at": report.collected_at.isoformat(),
+        "as_of": max(refreshed).isoformat() if refreshed else None,
+        "complete": report.complete,
+        "resources_found": report.resources_found,
+        "calls": report.calls,
+        "evaluated": report.evaluated,
+        "over_budget": report.over_budget,
+        "recommendation_count": len(report.recommendations),
+        "monthly_savings": [_money(money) for money in report.total],
+        "by_kind": [_saving_json(saving) for saving in report.by_kind()],
+        "by_project": [_saving_json(saving) for saving in report.by_project()[:20]],
+        "recommendations": [_recommendation_json(report, item) for item in report.recommendations[:max_items]],
+        "recommendations_cut": len(report.recommendations) > max_items,
+        "not_read_count": len(report.not_read),
+        "not_read": [{"target": item.target, "reason": item.reason} for item in report.not_read[:max_not_read]],
+        "rule": WASTE_RULE,
+        "saving_note": SAVING_NOTE,
+        "not_checked": list(report.not_checked),
+    }
+
+
+def _money(money: Money | None) -> dict[str, Any] | None:
+    return None if money is None else {"currency": money.currency, "amount": money.amount}
+
+
+def _saving_json(saving: Saving) -> dict[str, Any]:
+    return {
+        "name": saving.name,
+        "recommendations": saving.recommendations,
+        "monthly_savings": [_money(money) for money in saving.monthly_savings],
+    }
+
+
+def _recommendation_json(report: WasteReport, item: Recommendation) -> dict[str, Any]:
+    project_id = report.project_id(item.project)
+    return {
+        "kind": item.recommender.kind.value,
+        "what": item.recommender.what,
+        "project_id": project_id,
+        "location": item.location,
+        "resource": short_target(item.target, project_id),
+        "description": item.description,
+        "subtype": item.subtype,
+        "priority": item.priority,
+        "state": item.state,
+        "monthly_saving": _money(item.monthly_saving),
+        "monthly_cost": _money(item.monthly_cost),
+        "last_refresh": item.last_refresh.isoformat() if item.last_refresh else None,
+        "name": item.name,
+        "console_url": console_url(project_id),
+    }
+
+
+def short_target(target: str, project_id: str) -> str:
+    """`//compute.googleapis.com/projects/p/zones/z/instances/vm` → `instances/vm`; a project → `project`."""
+    parts = target.removeprefix("//").split("/")
+    if len(parts) == 3 and parts[1] == "projects":
+        return "project"
+    return "/".join(parts[-2:]) if len(parts) >= 2 else target

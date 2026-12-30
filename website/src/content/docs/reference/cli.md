@@ -85,6 +85,16 @@ is one Policy Analyzer query: 20 per organization per day.
 
 Exits with `3` when a region could not be read: its cost is missing from every figure.
 
+## orbee waste
+
+| Option | Default | |
+|---|---|---|
+| `--max-calls` | `90` | Recommender calls at most; the free read quota is 100 a minute |
+| `--unattended` / `--no-unattended` | on | read the unattended projects too (one call on the organization) |
+| `--top` | `20` | recommendations listed in the table |
+
+Exits with `3` when a call was denied, failed or left out by `--max-calls`.
+
 ## orbee coverage
 
 | Option | Default | |

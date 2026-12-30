@@ -14,7 +14,8 @@ from enum import StrEnum
 CUSTOM_ROLE_ID = "orbeeReader"
 CUSTOM_ROLE_TITLE = "Orbee Reader"
 CUSTOM_ROLE_DESCRIPTION = (
-    "Read-only: list the projects and folders, read their logs, metrics, IAM policies, Shared VPC host and query jobs."
+    "Read-only: list the projects and folders, read their logs, metrics, IAM policies, Shared VPC host, query jobs "
+    "and recommendations."
 )
 
 READER_PERMISSIONS = (
@@ -25,6 +26,16 @@ READER_PERMISSIONS = (
     "compute.projects.get",
     "logging.logEntries.list",
     "monitoring.timeSeries.list",
+    "recommender.cloudsqlIdleInstanceRecommendations.list",
+    "recommender.cloudsqlOverprovisionedInstanceRecommendations.list",
+    "recommender.computeAddressIdleResourceRecommendations.list",
+    "recommender.computeDiskIdleResourceRecommendations.list",
+    "recommender.computeImageIdleResourceRecommendations.list",
+    "recommender.computeInstanceGroupManagerMachineTypeRecommendations.list",
+    "recommender.computeInstanceIdleResourceRecommendations.list",
+    "recommender.computeInstanceMachineTypeRecommendations.list",
+    "recommender.resourcemanagerProjectUtilizationRecommendations.list",
+    "recommender.runServiceCostRecommendations.list",
     "resourcemanager.folders.get",
     "resourcemanager.projects.get",
 )
@@ -37,6 +48,8 @@ READER_PERMISSIONS = (
 with `analyzeIamPolicy` and `searchAllResources`, Policy Analyzer answers "can X reach Y" (`orbee can`).
 `bigquery.jobs.listAll` reads the query jobs of the organization, never their results (`orbee bigquery-costs`).
 `compute.projects.get` finds the Shared VPC host of a project in incident, whose changes are read too.
+`recommender.*Recommendations.list` read Google's recommendations to remove or shrink, never act on them
+(`orbee waste`); `searchAllResources` tells where to ask.
 """
 
 
@@ -72,9 +85,11 @@ REQUIREMENTS = {
             "roles/cloudasset.viewer",
             "roles/compute.networkViewer",
             "roles/bigquery.resourceViewer",
+            "roles/recommender.viewer",
         ),
-        ("access", "bigquery-costs", "brief", "can", "changes", "coverage", "failures", "incident"),
-        "list the projects under the parent, read their logs, metrics, IAM policies and Shared VPC host",
+        ("access", "bigquery-costs", "brief", "can", "changes", "coverage", "failures", "incident", "waste"),
+        "list the projects under the parent, read their logs, metrics, IAM policies, Shared VPC host and "
+        "recommendations",
     ),
     Target.PROJECT: Requirement(
         Target.PROJECT,

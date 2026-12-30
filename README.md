@@ -23,6 +23,7 @@ across all the projects of an organization at once:
 - What happened to this service: what failed, and which change came right before?
 - Who has access to this resource, is anything public or external, and can this person reach it, through which group?
 - Which projects, people and queries make BigQuery cost the most?
+- What runs for nothing: idle VMs, disks, IP addresses, oversized Cloud SQL, unattended projects?
 
 Orbee is **read-only** and needs **no setup**: it reads the audit logs and the workload logs
 Google already keeps in every project, and links every answer to its evidence in the Google
@@ -32,7 +33,7 @@ Ask from a terminal (`orbee`) or from an AI agent: the MCP server and the Claude
 Antigravity plugins give Claude, Antigravity or any MCP client the same answers, with the same evidence.
 
 > Status: alpha. `orbee brief`, `orbee incident`, `orbee changes`, `orbee failures` (Cloud Run, Cloud Composer, BigQuery, VPC Service Controls),
-> `orbee access`, `orbee can`, `orbee bigquery-costs`, `orbee coverage`, the MCP server and the Claude Code and Antigravity plugins work end to end; see
+> `orbee access`, `orbee can`, `orbee bigquery-costs`, `orbee waste`, `orbee coverage`, the MCP server and the Claude Code and Antigravity plugins work end to end; see
 > [the roadmap](docs/roadmap.md). A demo guide, commands and agent prompts:
 > [orbee-demo](https://github.com/tosun-si/orbee-demo).
 
@@ -252,6 +253,24 @@ datasets (Cloud Asset Inventory) plus the US and EU multi-regions, or those name
 `--region`. Each job links to its page in the console; the query text is never read. A region
 that cannot be read is named and the command exits with `3`.
 
+### What runs for nothing: idle, oversized, unattended
+
+```bash
+orbee waste                       # Google's open recommendations, the largest saving first
+orbee waste --top 50 -o json
+orbee waste --no-unattended --max-calls 200
+```
+
+Reads Google's recommendations from the Recommender API: idle VMs, disks, IP addresses, images
+and Cloud SQL instances, oversized VMs, instance groups and Cloud SQL, the Cloud Run CPU
+allocation, and unattended projects. The API answers one project, location and recommender at a
+time and accepts no wildcard location, so Orbee asks only where Cloud Asset Inventory finds a
+resource, at most `--max-calls` calls (90: the free read quota is 100 a minute); unattended
+projects take one call on the organization. The saving is Google's estimate at list price, per
+currency, ramped to a month; most recommendations carry none. Recommendations are to check, never
+applied. A call denied or left out by the budget is named and the command exits with `3`. The
+Recommender API needs to be on in `ORBEE_PROJECT` only: enable `recommender.googleapis.com` there.
+
 ### Coverage: where Orbee is blind
 
 ```bash
@@ -284,13 +303,13 @@ Every permission Orbee needs is a read. The list is the contract, short enough t
 
 | Where | Permissions | For | Predefined alternative |
 |---|---|---|---|
-| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list`, `monitoring.timeSeries.list`, `cloudasset.assets.searchAllIamPolicies`, `cloudasset.assets.searchAllResources`, `cloudasset.assets.analyzeIamPolicy`, `compute.projects.get`, `bigquery.jobs.listAll` | `access`, `bigquery-costs`, `brief`, `can`, `changes`, `coverage`, `failures`, `incident` | `roles/browser` + `roles/logging.viewer` + `roles/monitoring.viewer` + `roles/cloudasset.viewer` + `roles/compute.networkViewer` + `roles/bigquery.resourceViewer` |
+| Organization or folder (inherited) | `resourcemanager.projects.get`, `resourcemanager.folders.get`, `logging.logEntries.list`, `monitoring.timeSeries.list`, `cloudasset.assets.searchAllIamPolicies`, `cloudasset.assets.searchAllResources`, `cloudasset.assets.analyzeIamPolicy`, `compute.projects.get`, `bigquery.jobs.listAll`, 10 `recommender.*Recommendations.list` (idle, oversized, Cloud Run cost, unattended projects) | `access`, `bigquery-costs`, `brief`, `can`, `changes`, `coverage`, `failures`, `incident`, `waste` | `roles/browser` + `roles/logging.viewer` + `roles/monitoring.viewer` + `roles/cloudasset.viewer` + `roles/compute.networkViewer` + `roles/bigquery.resourceViewer` + `roles/recommender.viewer` |
 | Each project, without a parent | `resourcemanager.projects.get`, `logging.logEntries.list`, `monitoring.timeSeries.list` | `changes -p`, `failures -p` | `roles/logging.viewer` + `roles/monitoring.viewer` |
 | `ORBEE_PROJECT` | `bigquery.jobs.create` | `bigquery-costs`; `changes`, `coverage` with the BigQuery source | `roles/bigquery.jobUser` |
 | Audit dataset (BigQuery source only) | `bigquery.tables.get`, `bigquery.tables.getData` | `changes`, `coverage` | `roles/bigquery.dataViewer` |
 
 With the default Cloud Logging source, the first line is all Orbee needs, plus `bigquery.jobs.create`
-for `orbee bigquery-costs`. `bigquery.jobs.listAll` lists the jobs of every principal, never their
+for `orbee bigquery-costs` and the Recommender API on in `ORBEE_PROJECT` for `orbee waste`. `bigquery.jobs.listAll` lists the jobs of every principal, never their
 results; `bigquery.jobs.create` runs queries; without `bigquery.tables.create` or `updateData` it cannot write a table. The
 `org-setup` module creates the permissions of the first line as the **Orbee Reader**
 custom role (`parent_reader_access = "custom_role"`, the default), or grants the predefined roles

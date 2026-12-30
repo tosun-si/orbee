@@ -1,6 +1,6 @@
 ---
 name: orbee
-description: How to answer questions about a Google Cloud organization with the Orbee MCP tools (morning_brief, investigate_incident, list_failures, list_changes, list_access, check_access, bigquery_costs, coverage, doctor) — what changed, what failed, who has access, what happened to a service, what BigQuery costs — with evidence and without claiming causes. Use when the Orbee MCP server is connected and the user asks about incidents, errors, 5xx, failed jobs, deployments, IAM changes, public or external access, BigQuery costs, or blind spots across GCP projects.
+description: How to answer questions about a Google Cloud organization with the Orbee MCP tools (morning_brief, investigate_incident, list_failures, list_changes, list_access, check_access, bigquery_costs, find_waste, coverage, doctor) — what changed, what failed, who has access, what happened to a service, what BigQuery costs, what runs for nothing — with evidence and without claiming causes. Use when the Orbee MCP server is connected and the user asks about incidents, errors, 5xx, failed jobs, deployments, IAM changes, public or external access, BigQuery costs, or blind spots across GCP projects.
 license: Apache-2.0
 compatibility: Needs the Orbee MCP server (`uvx orbee mcp`, PyPI package orbee) with ORBEE_PROJECT and ORBEE_PARENT set, and the Orbee Reader role on the organization.
 ---
@@ -23,6 +23,7 @@ carries its source, window and blind spots: your job is to keep them in what you
 | "Who has access to <thing>?", "anything public or external?" | `list_access` (`risky_only` for risks) |
 | "Can <person> access <thing>?", "why does X have access?", "through which group?" | `check_access`, once per question |
 | "What does BigQuery cost?", "which project / who / which query costs the most?" | `bigquery_costs` |
+| "What do we pay for nothing?", "idle VMs?", "unused projects?", "where can we save?" | `find_waste`, once |
 | "Can I trust this?", "is this everything?" | `coverage` |
 | A tool says a source is unreachable or a permission is missing | `doctor`, and relay its grant commands |
 | "Show it as a page / timeline / chart", "something to attach to the postmortem" | the `orbee` CLI: `orbee incident ... -o html` (see below) |
@@ -104,6 +105,10 @@ open <svc>-incident.html   # xdg-open on Linux
 - `bigquery_costs`: `estimated_usd` is an on-demand list price estimate, never the bill: say so
   with `price_note`; a job on a reservation costs slot-hours, not bytes. Name the `regions` read
   and any `region_errors`. Link the jobs by `console_url`: the query text is not returned.
+- `find_waste`: `monthly_saving` is Google's estimate at list price: say so with `saving_note`; a
+  recommendation without one has no estimate, never a zero cost. Recommendations are to check, never
+  applied: link each by `console_url`. Name `not_read` and `over_budget`: those recommendations are
+  missing, so never answer "nothing to clean up" from a partial answer.
 
 ## Example: "Did a change break our public services this week?"
 

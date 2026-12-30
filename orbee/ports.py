@@ -15,6 +15,7 @@ from orbee.core.failures import FailureRead
 from orbee.core.permissions import Target
 from orbee.core.requests import ServerErrorRead, ServiceMetrics
 from orbee.core.scope import Scope
+from orbee.core.waste import Inventory, Recommendation, RecommenderCall
 
 
 class AuditEventSource(Protocol):
@@ -221,4 +222,41 @@ class DatasetLocations(Protocol):
 
     def locations(self, parent: str) -> list[str]:
         """The locations of the BigQuery datasets under `parent`: `EU`, `europe-west1`..."""
+        ...
+
+
+class ResourceInventory(Protocol):
+    """The resources under the parent that the recommenders look at, and the projects they belong to."""
+
+    @property
+    def description(self) -> str:
+        """Where the answer comes from, stated with it."""
+        ...
+
+    def inventory(self, parent: str, asset_types: Sequence[str]) -> Inventory:
+        """The resources of `asset_types` under `parent`, with their project and location, the active
+        projects and the organization. Raises SourceUnavailableError."""
+        ...
+
+
+class RecommendationSource(Protocol):
+    """Google's recommendations, read in place. Read-only: never applied, claimed or dismissed."""
+
+    @property
+    def description(self) -> str:
+        """Where the answer comes from, stated with it."""
+        ...
+
+    def recommendations(self, target: RecommenderCall) -> list[Recommendation]:
+        """The open recommendations of one recommender in one project and location.
+
+        Raises SourceUnavailableError (permission, quota).
+        """
+        ...
+
+    def unattended_projects(self, organization: str) -> list[Recommendation]:
+        """The open unattended-project recommendations of every project in `organization`, in one call.
+
+        Raises SourceUnavailableError.
+        """
         ...
