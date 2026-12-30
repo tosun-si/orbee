@@ -26,6 +26,8 @@ from tests.conftest import (
     FakeIamPolicySource,
     FakePermissionChecker,
     FakeProjectDirectory,
+    FakeRecommendationSource,
+    FakeResourceInventory,
     make_event,
     make_failure,
     make_run_failure,
@@ -43,6 +45,8 @@ def _fake_services(
     iam: FakeIamPolicySource | None = None,
     analyzer: FakeAccessAnalyzer | None = None,
     bigquery_jobs: FakeBigQueryJobsSource | None = None,
+    inventory: FakeResourceInventory | None = None,
+    recommendations: FakeRecommendationSource | None = None,
 ) -> Services:
     audit, failures = source or FakeAuditEventSource(), failure_source or FakeFailureSource()
     parent = PARENT if directory else None
@@ -105,6 +109,14 @@ def _fake_services(
             directory=directory,
             parent=parent,
             logs=failures,
+        ),
+        waste=lambda max_calls=90, unattended=True: service.waste(
+            PARENT,
+            max_calls,
+            unattended,
+            inventory=inventory or FakeResourceInventory(),
+            source=recommendations or FakeRecommendationSource(),
+            clock=utc_now,
         ),
     )
 

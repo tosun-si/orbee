@@ -24,6 +24,7 @@ from orbee.core.failures import (
 from orbee.core.permissions import Target
 from orbee.core.requests import MetricPoint, ServerErrorCount, ServerErrorRead, ServiceMetrics
 from orbee.core.scope import Scope
+from orbee.core.waste import Inventory, Recommendation, RecommenderCall
 
 NOW = datetime(2026, 10, 24, 8, 0, tzinfo=UTC)
 
@@ -365,3 +366,45 @@ class FakeDatasetLocations:
         if self._error:
             raise SourceUnavailableError(self._error)
         return self._locations
+
+
+class FakeResourceInventory:
+    description = "fake inventory"
+
+    def __init__(self, inventory: Inventory | None = None, error: str | None = None) -> None:
+        self._inventory = inventory or Inventory((), {}, None)
+        self._error = error
+        self.asked: list[tuple[str, list[str]]] = []
+
+    def inventory(self, parent: str, asset_types) -> Inventory:
+        self.asked.append((parent, list(asset_types)))
+        if self._error:
+            raise SourceUnavailableError(self._error)
+        return self._inventory
+
+
+class FakeRecommendationSource:
+    description = "fake recommender"
+
+    def __init__(
+        self,
+        by_call: dict[str, list[Recommendation] | str] | None = None,
+        unattended: list[Recommendation] | str | None = None,
+    ) -> None:
+        """`by_call` maps a call's parent to its recommendations, or to the error it raises."""
+        self._by_call = by_call or {}
+        self._unattended = unattended or []
+        self.calls: list[str] = []
+
+    def recommendations(self, target: RecommenderCall) -> list[Recommendation]:
+        self.calls.append(target.parent)
+        found = self._by_call.get(target.parent, [])
+        if isinstance(found, str):
+            raise SourceUnavailableError(found)
+        return found
+
+    def unattended_projects(self, organization: str) -> list[Recommendation]:
+        self.calls.append(f"{organization}/unattended")
+        if isinstance(self._unattended, str):
+            raise SourceUnavailableError(self._unattended)
+        return self._unattended

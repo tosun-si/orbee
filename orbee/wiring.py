@@ -24,6 +24,7 @@ from orbee.core.failures import FailureFilter, FailuresReport
 from orbee.core.incident import IncidentReport
 from orbee.core.permissions import DoctorReport
 from orbee.core.scope import parse_parent
+from orbee.core.waste import WasteReport
 from orbee.settings import SETUP_URL, Settings
 
 CLOUD_PLATFORM = "https://www.googleapis.com/auth/cloud-platform"
@@ -49,6 +50,8 @@ class Services:
     """(since, top=10, regions=())"""
     brief: Callable[..., Brief]
     """(since, team=None, owners=None): `owners` is a path, default ORBEE_OWNERS"""
+    waste: Callable[..., WasteReport]
+    """(max_calls=90, unattended=True)"""
 
 
 def load_ownership(path: str | None) -> Ownership | None:
@@ -225,6 +228,23 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
         return CloudAssetDatasetLocations(asset_client().search_all_resources)
 
     @cache
+    def resource_inventory():
+        from orbee.adapters.recommender import CloudAssetResourceInventory
+
+        return CloudAssetResourceInventory(asset_client().search_all_resources)
+
+    @cache
+    def recommendation_source():
+        from google.auth.transport.requests import AuthorizedSession
+
+        from orbee.adapters.recommender import RecommenderApiSource
+
+        # The Recommender API needs to be on only in the quota project, not in the projects read.
+        session = AuthorizedSession(credentials())
+        session.headers["x-goog-user-project"] = settings.project
+        return RecommenderApiSource(session.get, settings.project)
+
+    @cache
     def access_analyzer():
         from orbee.adapters.policy_analyzer import PolicyAnalyzerAccessSource
 
@@ -340,5 +360,13 @@ def gcp_services(settings: Settings, audit_source: AuditSource | None = None) ->
             logs=None if on_bigquery else failure_source(),
             audit_per_project=not on_bigquery,
             metrics=request_metrics(),
+        ),
+        waste=lambda max_calls=90, unattended=True: service.waste(
+            required_parent(),
+            max_calls,
+            unattended,
+            inventory=resource_inventory(),
+            source=recommendation_source(),
+            clock=utc_now,
         ),
     )

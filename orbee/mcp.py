@@ -37,7 +37,8 @@ a service (investigate_incident: failures, changes before them and ranked leads)
 requests refused by a VPC Service Controls perimeter)
 who has access (IAM bindings of every resource), whether someone can reach a resource and through which group
 or parent (check_access, rate-limited: once per question), what BigQuery costs per project, principal and job
-(bigquery_costs), which projects it can see (coverage) and which permissions it misses (doctor). It is read-only.
+(bigquery_costs), what runs for nothing: idle, oversized and unattended (find_waste), which projects it can see
+(coverage) and which permissions it misses (doctor). It is read-only.
 
 When you report an answer:
 - State its source, its projects, its window (since → until, UTC) and its collected_at.
@@ -278,6 +279,26 @@ def build_server(services: Callable[..., Services], clock: Callable[[], datetime
         """
         report = _answer(lambda: services().bigquery_costs(_since(since, clock), top, regions or ()))
         return payloads.bigquery_costs(report)
+
+    @server.tool(annotations=_READ_ONLY, structured_output=True)
+    def find_waste(
+        max_calls: Annotated[
+            int, Field(ge=1, le=5000, description="Recommender calls at most; the free quota is 100 a minute.")
+        ] = 90,
+        unattended: Annotated[bool, Field(description="Include the unattended projects (one call).")] = True,
+        top: Annotated[int, Field(ge=1, le=200, description="Recommendations returned, largest saving first.")] = 50,
+    ) -> dict[str, Any]:
+        """What runs for nothing across the organization: Google's open recommendations to remove idle
+        VMs, disks, IP addresses, images and Cloud SQL instances, shrink oversized ones, change the
+        Cloud Run CPU allocation, and reclaim unattended projects.
+
+        `monthly_saving` is Google's estimate at list price: say so, with `saving_note`; most
+        recommendations carry none (an unattended project), never present that as zero. They are to
+        check, never applied: give each `console_url`. `not_read` or `over_budget` means
+        recommendations are missing: say which, never "nothing to clean up". Call it once per question.
+        """
+        report = _answer(lambda: services().waste(max_calls, unattended))
+        return payloads.waste(report, max_items=top)
 
     @server.tool(annotations=_READ_ONLY, structured_output=True)
     def morning_brief(

@@ -38,6 +38,7 @@ export default defineConfig({
             'guides/what-changed',
             'guides/who-has-access',
             'guides/bigquery-costs',
+            'guides/waste',
             'guides/coverage',
           ],
         },

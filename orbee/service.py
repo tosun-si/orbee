@@ -12,6 +12,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from operator import attrgetter
 
+from orbee.core import waste as waste_rules
 from orbee.core.access import AccessFilter, AccessReport, Grant, risks
 from orbee.core.bigquery_costs import DEFAULT_REGIONS, BigQueryCostReport, RegionUsage, merge, region_of
 from orbee.core.brief import Brief, Ownership, build_brief
@@ -51,7 +52,9 @@ from orbee.ports import (
     IamPolicySource,
     PermissionChecker,
     ProjectDirectory,
+    RecommendationSource,
     RequestMetrics,
+    ResourceInventory,
     SharedVpcSource,
 )
 
@@ -404,6 +407,75 @@ def bigquery_costs(
         region_errors=errors,
         groups_cut=any(read.groups_cut for read in reads),
         regions_error=regions_error,
+    )
+
+
+def waste(
+    parent: str,
+    max_calls: int = waste_rules.DEFAULT_MAX_CALLS,
+    unattended: bool = True,
+    *,
+    inventory: ResourceInventory,
+    source: RecommendationSource,
+    clock: Callable[[], datetime],
+) -> waste_rules.WasteReport:
+    """Google's open recommendations to remove or shrink what runs for nothing under `parent`.
+
+    Asks only where Cloud Asset Inventory finds a resource a recommender looks at, at most
+    `max_calls` calls; unattended projects take one call on the organization. A call that fails or
+    is left out by the budget is reported and leaves the answer partial; when every call fails,
+    the error is raised: an empty answer would read as "nothing to clean up".
+    """
+    if max_calls < 1:
+        raise ValueError("max_calls must be at least 1")
+    found = inventory.inventory(parent, list(waste_rules.BY_ASSET_TYPE))
+    planned = waste_rules.targets(found.resources)
+    budget = max_calls
+    recommendations: list[waste_rules.Recommendation] = []
+    not_read: list[waste_rules.NotRead] = []
+    calls = evaluated = 0
+
+    if unattended and found.organization and found.projects:
+        calls, budget = calls + 1, budget - 1
+        try:
+            listed = source.unattended_projects(found.organization)
+        except SourceUnavailableError as exc:
+            not_read.append(waste_rules.NotRead(f"{found.organization} ({waste_rules.UNATTENDED.what})", str(exc)))
+        else:
+            evaluated += 1
+            # The organization lists every project: keep those under the parent.
+            recommendations += [item for item in listed if item.project in found.projects]
+
+    chosen, left_out = planned[: max(budget, 0)], planned[max(budget, 0) :]
+
+    def read(target: waste_rules.RecommenderCall) -> list[waste_rules.Recommendation] | waste_rules.NotRead:
+        try:
+            return source.recommendations(target)
+        except SourceUnavailableError as exc:
+            return waste_rules.NotRead(target.parent, str(exc))
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(read, chosen))
+    calls += len(chosen)
+    for result in results:
+        if isinstance(result, waste_rules.NotRead):
+            not_read.append(result)
+        else:
+            evaluated += 1
+            recommendations += result
+    if calls and not evaluated:
+        raise SourceUnavailableError(f"{not_read[0].target}: {not_read[0].reason}")
+    return waste_rules.WasteReport(
+        source=f"{source.description}; resources from {inventory.description}",
+        scope=parent,
+        collected_at=clock(),
+        recommendations=waste_rules.ranked(recommendations),
+        projects=found.projects,
+        resources_found=len(found.resources),
+        calls=calls,
+        evaluated=evaluated,
+        not_read=tuple(not_read),
+        over_budget=len(left_out),
     )
 
 

@@ -36,16 +36,7 @@ class TestEvaluate:
 
         # then
         assert check.status is CheckStatus.MISSING
-        assert check.missing == (
-            "bigquery.jobs.listAll",
-            "cloudasset.assets.analyzeIamPolicy",
-            "cloudasset.assets.searchAllIamPolicies",
-            "cloudasset.assets.searchAllResources",
-            "compute.projects.get",
-            "logging.logEntries.list",
-            "monitoring.timeSeries.list",
-            "resourcemanager.folders.get",
-        )
+        assert check.missing == tuple(p for p in READER_PERMISSIONS if p != "resourcemanager.projects.get")
         assert check.nothing_held is False
 
     def test_given_no_permission_held_when_evaluating_then_flags_that_the_resource_may_not_exist(self) -> None:
@@ -94,6 +85,7 @@ class TestGrantCommands:
             "roles/cloudasset.viewer",
             "roles/compute.networkViewer",
             "roles/bigquery.resourceViewer",
+            "roles/recommender.viewer",
         ]
         assert all(
             command.startswith("gcloud resource-manager folders add-iam-policy-binding 456") for command in commands

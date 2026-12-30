@@ -108,6 +108,18 @@ Returns `total`, `projects`, `principals` and `jobs` (bytes billed, `estimated_u
 the job's `console_url`), the `regions` read, `region_errors`, `price_note` and `not_checked`.
 `estimated_usd` is an on-demand list price estimate, never the bill.
 
+## find_waste
+
+| Parameter | Default | |
+|---|---|---|
+| `max_calls` | `90` | Recommender calls at most |
+| `unattended` | `true` | include the unattended projects (one call) |
+| `top` | `50` | recommendations returned, largest saving first |
+
+Returns `recommendations` (kind, project, resource, priority, `monthly_saving`, `console_url`),
+`monthly_savings`, `by_kind`, `by_project`, `evaluated`, `not_read`, `over_budget`, `saving_note`
+and `not_checked`. A recommendation without a saving has no estimate, not a zero cost.
+
 ## coverage
 
 `since` (default `7d`), `source`. Which projects Orbee sees, and its blind spots.

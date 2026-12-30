@@ -407,6 +407,35 @@ def bigquery_costs(
 
 
 @app.command()
+def waste(
+    max_calls: Annotated[
+        int, typer.Option(min=1, max=5000, help="Recommender calls at most; the free read quota is 100 a minute.")
+    ] = 90,
+    unattended: Annotated[
+        bool, typer.Option(help="Read the unattended projects too (one call on the organization).")
+    ] = True,
+    top: Annotated[int, typer.Option(min=1, max=500, help="Recommendations listed in the table.")] = 20,
+    output: Annotated[Output, typer.Option("--output", "-o")] = Output.TABLE,
+) -> None:
+    """What runs for nothing across the organization: idle, oversized and unattended, with Google's saving.
+
+    Google's open recommendations (Recommender API), asked only where Cloud Asset Inventory finds
+    a resource: to check, never applied. Exits with 3 when calls failed or were left out.
+    """
+    try:
+        report = services().waste(max_calls, unattended)
+    except OrbeeError as exc:
+        _fail(exc)
+
+    if output is Output.JSON:
+        typer.echo(render.waste_json(report))
+    else:
+        render.waste_table(report, Console(), top)
+    if not report.complete:
+        raise typer.Exit(code=PARTIAL_EXIT_CODE)
+
+
+@app.command()
 def mcp() -> None:
     """Serve the same questions as MCP tools over stdio, for Claude Code, Gemini CLI and other MCP clients."""
     from orbee.mcp import serve  # the MCP SDK is loaded only for this command
